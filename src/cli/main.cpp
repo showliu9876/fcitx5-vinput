@@ -15,7 +15,7 @@
 
 namespace {
 
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
 constexpr char kCliVersion[] = VINPUT_VERSION;
 #else
 constexpr char kCliVersion[] = VINPUT_VERSION "-lite";

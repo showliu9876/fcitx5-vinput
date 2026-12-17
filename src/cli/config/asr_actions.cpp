@@ -22,7 +22,7 @@
 #include "common/utils/path_utils.h"
 
 #include "config.h"
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
 #include "common/asr/model_manager.h"
 #include "common/registry/registry_models.h"
 #include "common/utils/download_progress.h"
@@ -105,7 +105,7 @@ bool SaveAsrConfigAndReload(const CoreConfig& config, Formatter& fmt) {
   return true;
 }
 
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
 const LocalAsrProvider* PreferredLocalProvider(const CoreConfig& config) {
   const AsrProvider* provider = CoreConfigView(config).PreferredLocalAsrProvider();
   if (provider == nullptr) {
@@ -234,13 +234,13 @@ void AppendDisplayInfo(glz::json_t& entry, const vinput::cli::ResourceDisplayMap
 
 void RenderAsrProviderListJson(const CoreConfig& config,
                                const vinput::cli::ResourceDisplayMap& display_map,
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
                                const vinput::cli::ResourceDisplayMap& model_display_map,
 #endif
                                Formatter& fmt) {
   glz::json_t::array_t providers;
   for (const auto& provider : config.asr.providers) {
-#if !VINPUT_ENABLE_LOCAL_ASR
+#if !VINPUT_ASR_HAVE_LOCAL_BACKEND
     if (std::holds_alternative<LocalAsrProvider>(provider)) {
       continue;
     }
@@ -255,7 +255,7 @@ void RenderAsrProviderListJson(const CoreConfig& config,
     };
     AppendDisplayInfo(entry, display_map, machine_id);
 
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
     if (const auto* local = std::get_if<LocalAsrProvider>(&provider)) {
       entry["model"] = vinput::cli::HumanizeResourceId(model_display_map, local->model);
       entry["hotwords_file"] = local->hotwordsFile;
@@ -273,7 +273,7 @@ void RenderAsrProviderListJson(const CoreConfig& config,
 
 void RenderAsrProviderListTable(const CoreConfig& config,
                                 const vinput::cli::ResourceDisplayMap& display_map,
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
                                 const vinput::cli::ResourceDisplayMap& model_display_map,
 #endif
                                 Formatter& fmt, const CliContext& ctx) {
@@ -281,7 +281,7 @@ void RenderAsrProviderListTable(const CoreConfig& config,
                                             _("ACTIVE"), _("MODEL"), _("README")};
   std::vector<std::vector<std::string>> rows;
   for (const auto& provider : config.asr.providers) {
-#if !VINPUT_ENABLE_LOCAL_ASR
+#if !VINPUT_ASR_HAVE_LOCAL_BACKEND
     if (std::holds_alternative<LocalAsrProvider>(provider)) {
       continue;
     }
@@ -291,7 +291,7 @@ void RenderAsrProviderListTable(const CoreConfig& config,
     const std::string type = std::string(AsrProviderType(provider));
     const std::string active = id == config.asr.activeProvider ? _("yes") : _("no");
     std::string model = "-";
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
     if (const auto* local = std::get_if<LocalAsrProvider>(&provider)) {
       model = local->model.empty()
                   ? _("(not set)")
@@ -326,13 +326,13 @@ int RunAsrConfigList(Formatter& fmt, const CliContext& ctx) {
   const CoreConfig config = LoadCoreConfig();
   const auto display_map =
       vinput::cli::FetchScriptDisplayMap(config, vinput::script::Kind::kAsrProvider);
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
   const auto model_display_map = vinput::cli::FetchModelDisplayMap(config);
 #endif
 
   if (ctx.json_output) {
     RenderAsrProviderListJson(config, display_map,
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
                               model_display_map,
 #endif
                               fmt);
@@ -340,7 +340,7 @@ int RunAsrConfigList(Formatter& fmt, const CliContext& ctx) {
   }
 
   RenderAsrProviderListTable(config, display_map,
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
                              model_display_map,
 #endif
                              fmt, ctx);
@@ -397,7 +397,7 @@ int RunAsrConfigUse(const std::string& id, Formatter& fmt, const CliContext& ctx
     return 1;
   }
 
-#if !VINPUT_ENABLE_LOCAL_ASR
+#if !VINPUT_ASR_HAVE_LOCAL_BACKEND
   const auto* target_provider = CoreConfigView(config).AsrProvider(resolved_id);
   if (target_provider && std::holds_alternative<LocalAsrProvider>(*target_provider)) {
     fmt.PrintError(::fmt::sprintf(
@@ -591,7 +591,7 @@ int RunAsrConfigEdit(const std::string& id, Formatter& fmt, const CliContext& ct
   return 0;
 }
 
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
 namespace {
 
 void RenderAvailableModelsJson(const std::vector<RemoteModelEntry>& remoteModels,

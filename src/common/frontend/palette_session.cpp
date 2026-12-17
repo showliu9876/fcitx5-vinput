@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "config.h"
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
 #include "common/asr/model_manager.h"
 #include "common/frontend/palette_core.h"
 #endif
@@ -186,7 +186,7 @@ void AppendModelItems(const CoreConfig& config, std::vector<PaletteItem>* items)
 
 void AppendAsrItems(const CoreConfig& config, const vinput::registry::I18nMap& i18n_map,
                     std::vector<PaletteItem>* items) {
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
   const std::string local_id = ResolveLocalAsrProviderId(config);
   const bool local_active =
       config.asr.activeProvider.empty() || config.asr.activeProvider == local_id;
@@ -306,7 +306,7 @@ void AppendClientGroup(const std::vector<ClientSpec>& clients, bool is_trigger,
 PaletteActionOutcome ExecuteAsr(const PaletteItem& item, const PaletteBackendOps& ops) {
   auto config = LoadCoreConfig();
   const std::string display_title = PaletteItemDisplayTitle(item);
-#if !VINPUT_ENABLE_LOCAL_ASR
+#if !VINPUT_ASR_HAVE_LOCAL_BACKEND
   const auto* prov = CoreConfigView(config).AsrProvider(item.provider_id);
   if (prov != nullptr && std::holds_alternative<LocalAsrProvider>(*prov)) {
     const std::string title = (item.model_id.empty() && !item.title.empty())

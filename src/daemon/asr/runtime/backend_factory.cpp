@@ -17,7 +17,7 @@
 #include "daemon/asr/runtime/recognition_contract.h"
 
 #include "config.h"
-#if VINPUT_ENABLE_LOCAL_ASR || VINPUT_ENABLE_WHISPERCPP
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
 #include "common/registry/registry_i18n.h"
 
 #include "daemon/asr/local_asr_model_loader.h"
@@ -42,7 +42,7 @@ bool IsStreamingCommandProvider(const CommandAsrProvider& provider) {
 std::unique_ptr<AsrBackend>
 CreateLocalBackend(const CoreConfig& config, const LocalAsrProvider& provider, std::string* error,
                    vinput::notify::NotificationSink daemon_notification_sink) {
-#if !VINPUT_ENABLE_LOCAL_ASR && !VINPUT_ENABLE_WHISPERCPP
+#if !VINPUT_ASR_HAVE_LOCAL_BACKEND
   (void)config;
   (void)provider;
   (void)daemon_notification_sink;
