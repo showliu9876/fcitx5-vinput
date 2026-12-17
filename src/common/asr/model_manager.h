@@ -11,7 +11,7 @@
 #include "common/utils/expected.h"
 
 struct ModelInfo {
-  std::string backend;    // e.g. "sherpa-offline", "sherpa-streaming"
+  std::string backend;    // e.g. "sherpa-offline", "sherpa-streaming", "whispercpp-offline"
   std::string runtime;    // "online" or "offline"
   std::string family;     // sherpa-onnx C API family
   std::string model_type; // compatibility alias for family
