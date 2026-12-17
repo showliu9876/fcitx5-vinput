@@ -17,12 +17,17 @@
 #include "daemon/asr/runtime/recognition_contract.h"
 
 #include "config.h"
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ENABLE_LOCAL_ASR || VINPUT_ENABLE_WHISPERCPP
 #include "common/registry/registry_i18n.h"
 
+#include "daemon/asr/local_asr_model_loader.h"
+#endif
+#if VINPUT_ENABLE_LOCAL_ASR
 #include "daemon/asr/backends/sherpa_offline_backend.h"
 #include "daemon/asr/backends/sherpa_streaming_backend.h"
-#include "daemon/asr/local_asr_model_loader.h"
+#endif
+#if VINPUT_ENABLE_WHISPERCPP
+#include "daemon/asr/backends/whispercpp_offline_backend.h"
 #endif
 
 namespace vinput::daemon::asr {
@@ -37,7 +42,7 @@ bool IsStreamingCommandProvider(const CommandAsrProvider& provider) {
 std::unique_ptr<AsrBackend>
 CreateLocalBackend(const CoreConfig& config, const LocalAsrProvider& provider, std::string* error,
                    vinput::notify::NotificationSink daemon_notification_sink) {
-#if !VINPUT_ENABLE_LOCAL_ASR
+#if !VINPUT_ENABLE_LOCAL_ASR && !VINPUT_ENABLE_WHISPERCPP
   (void)config;
   (void)provider;
   (void)daemon_notification_sink;
@@ -56,6 +61,7 @@ CreateLocalBackend(const CoreConfig& config, const LocalAsrProvider& provider, s
 
   const std::string backend_id =
       context_result->info.backend.empty() ? "sherpa-offline" : context_result->info.backend;
+#if VINPUT_ENABLE_LOCAL_ASR
   if (backend_id == "sherpa-offline") {
     return CreateSherpaOfflineBackend(config, provider, std::move(*context_result), error,
                                       std::move(daemon_notification_sink));
@@ -65,6 +71,15 @@ CreateLocalBackend(const CoreConfig& config, const LocalAsrProvider& provider, s
     return CreateSherpaStreamingBackend(provider, std::move(*context_result), error,
                                         std::move(daemon_notification_sink));
   }
+#else
+  (void)daemon_notification_sink;
+#endif
+
+#if VINPUT_ENABLE_WHISPERCPP
+  if (backend_id == "whispercpp-offline") {
+    return CreateWhisperCppOfflineBackend(config, provider, std::move(*context_result), error);
+  }
+#endif
 
   if (error != nullptr) {
     *error =
