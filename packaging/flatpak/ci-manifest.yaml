@@ -25,8 +25,8 @@ modules:
       - install -m 644 include/sherpa-onnx/c-api/*.h ${FLATPAK_DEST}/include/sherpa-onnx/c-api/
     sources:
       - type: archive
-        url: https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-v2.0.3-linux-x64-shared-no-tts.tar.bz2
-        sha256: c16987540bc90cd10bab271023b2dcfb0864892b5af74cb1c9a9c7f1c4efe3af
+        url: https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-linux-x64-shared-no-tts.tar.bz2
+        sha256: cfcec5d93bf52bd3d4653fe766a6cf6018ca2986563a4245617b9353c1eb1327
   - name: vinput
     buildsystem: cmake-ninja
     build-options:

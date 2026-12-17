@@ -29,11 +29,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795533853,
-        "narHash": "sha256-fT5AedBBP3qo8UxZvEpWZWLGOz7BLDhfN4k6fnQpYj8=",
+        "lastModified": 1797193885,
+        "narHash": "sha256-m21FXkqygZypHNm79rFLcaCegfTn9bicRDh8uTBRkUI=",
         "owner": "vinput-universe",
         "repo": "sherpa-onnx-flake",
-        "rev": "65b31cdeff5310909f9f25125dbad8afd5bb318b",
+        "rev": "42f350a42a228a18c27606e2501e4926ffaae2aa",
         "type": "github"
       },
       "original": {
