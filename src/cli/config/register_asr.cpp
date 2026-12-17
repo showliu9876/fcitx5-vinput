@@ -14,7 +14,7 @@
 
 namespace vinput::cli::config {
 
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
 void RegisterHotwordCommands(CLI::App& app, CliAction* action) {
   auto* hotword = app.add_subcommand("hotword", _("Manage hotword file"));
   hotword->require_subcommand(1);
@@ -52,7 +52,7 @@ void RegisterHotwordCommands(CLI::App& app, CliAction* action) {
 }
 #endif
 
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
 void RegisterModelCommands(CLI::App& app, CliAction* action) {
   auto* model = app.add_subcommand("model", _("Manage local ASR models"));
   model->alias("mod");

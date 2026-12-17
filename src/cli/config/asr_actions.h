@@ -15,7 +15,7 @@ int RunAsrConfigInstallProvider(const std::string& selector, Formatter& fmt, con
 int RunAsrConfigUpdateProvider(const std::string& selector, bool all, bool force, Formatter& fmt,
                                const CliContext& ctx);
 int RunAsrConfigEdit(const std::string& id, Formatter& fmt, const CliContext& ctx);
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
 int RunAsrConfigListModels(bool available, Formatter& fmt, const CliContext& ctx);
 int RunAsrConfigInstallModel(const std::string& selector, Formatter& fmt, const CliContext& ctx);
 int RunAsrConfigRemoveModel(const std::string& selector, Formatter& fmt, const CliContext& ctx);

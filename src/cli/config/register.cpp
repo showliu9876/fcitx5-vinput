@@ -9,7 +9,7 @@
 namespace vinput::cli::config {
 
 void RegisterConfigCli(CLI::App& app, CliAction* action) {
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
   RegisterModelCommands(app, action);
   RegisterHotwordCommands(app, action);
 #endif

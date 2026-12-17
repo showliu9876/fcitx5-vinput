@@ -12,7 +12,7 @@ void RegisterConfigCli(CLI::App& app, CliAction* action);
 
 void RegisterDeviceCommands(CLI::App& app, CliAction* action);
 void RegisterInitCommands(CLI::App& app, CliAction* action);
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
 void RegisterHotwordCommands(CLI::App& app, CliAction* action);
 void RegisterModelCommands(CLI::App& app, CliAction* action);
 #endif

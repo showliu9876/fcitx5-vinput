@@ -106,7 +106,7 @@ void TestAsrSelection() {
   TEST_ASSERT(!ApplySelection(config, "model.sherpa.missing", models));
   TEST_ASSERT(config.asr.activeProvider == command.id);
   TEST_ASSERT(CoreConfigView(config).PreferredLocalModel() == "previous");
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
   TEST_ASSERT(ApplySelection(config, id, models).has_value());
   TEST_ASSERT(config.asr.activeProvider == local.id);
   TEST_ASSERT(CoreConfigView(config).PreferredLocalModel() == id);

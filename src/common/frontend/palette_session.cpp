@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "config.h"
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
 #include "common/frontend/palette_core.h"
 #endif
 #include "common/asr/model_manager.h"
@@ -187,7 +187,7 @@ void AppendModelItems(const CoreConfig& config, std::vector<PaletteItem>* items)
 
 void AppendAsrItems(const CoreConfig& config, const vinput::registry::I18nMap& i18n_map,
                     std::vector<PaletteItem>* items) {
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
   const std::string local_id = ResolveLocalAsrProviderId(config);
   const bool local_active =
       config.asr.activeProvider.empty() || config.asr.activeProvider == local_id;

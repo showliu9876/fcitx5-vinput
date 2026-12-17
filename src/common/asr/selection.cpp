@@ -30,7 +30,7 @@ Expected<void> ApplySelection(CoreConfig& config, const std::string& id,
   if (provider != nullptr && std::holds_alternative<CommandAsrProvider>(*provider)) {
     return UnexpectedError(_("ASR command provider ID conflicts with the model namespace."));
   }
-#if VINPUT_ENABLE_LOCAL_ASR
+#if VINPUT_ASR_HAVE_LOCAL_BACKEND
   const auto* local = view.PreferredLocalAsrProvider();
   if (local == nullptr) {
     return UnexpectedError(_("No local ASR provider configured."));
