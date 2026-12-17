@@ -311,6 +311,50 @@ void TestAndThenChainingAcrossOperations() {
   TEST_ASSERT(failed.error().find("vinput-model.json") != std::string::npos);
 }
 
+void TestWhisperCppModelValidation() {
+  const TempBaseDir temp;
+  const fs::path model_dir = temp.path / "whispercpp" / "breeze-asr-25-q5k";
+  fs::create_directories(model_dir);
+  WriteFile(model_dir / "ggml-breeze-asr-25-q5_k.bin", "fake-ggml-weights");
+  WriteFile(model_dir / "vinput-model.json",
+            R"json({
+  "backend": "whispercpp-offline",
+  "runtime": "offline",
+  "family": "whisper",
+  "language": "zh",
+  "supports_hotwords": false,
+  "size_bytes": 1024,
+  "model": {
+    "num_threads": 4,
+    "whisper": {
+      "model": "ggml-breeze-asr-25-q5_k.bin",
+      "language": "zh",
+      "use_gpu": true
+    }
+  }
+})json");
+
+  const std::string id = "model.whispercpp.breeze-asr-25-q5k";
+  const ModelManager manager(temp.path.string(), id);
+
+  // Embedded vocabulary: must pass EnsureModels and Validate without tokens.txt.
+  TEST_ASSERT(manager.EnsureModels().has_value());
+  TEST_ASSERT(manager.Validate(id).has_value());
+
+  const auto info = manager.GetModelInfo();
+  TEST_ASSERT(info.has_value());
+  TEST_ASSERT(info->backend == "whispercpp-offline");
+  TEST_ASSERT(info->family == "whisper");
+  TEST_ASSERT(info->File("model") == (model_dir / "ggml-breeze-asr-25-q5_k.bin").string());
+  TEST_ASSERT(info->ParamBool("use_gpu", false));
+  TEST_ASSERT(info->RuntimeLanguageHint() == "zh");
+
+  // Missing weight file must still be rejected.
+  fs::remove(model_dir / "ggml-breeze-asr-25-q5_k.bin");
+  TEST_ASSERT(!manager.EnsureModels().has_value());
+  TEST_ASSERT(!manager.Validate(id).has_value());
+}
+
 } // namespace
 
 int main() {
@@ -327,6 +371,7 @@ int main() {
   TestRemoveModel();
   TestRemoveRejectsBaseDirEscape();
   TestAndThenChainingAcrossOperations();
+  TestWhisperCppModelValidation();
   std::printf("All test_model_manager cases passed successfully.\n");
   return 0;
 }

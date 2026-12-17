@@ -360,7 +360,14 @@ bool HasTokenizer(const ModelInfo& info) {
   return !info.File("tokenizer").empty() && fs::exists(info.File("tokenizer"));
 }
 
+bool BackendEmbedsVocabulary(std::string_view backend) {
+  return backend == "whispercpp-offline";
+}
+
 bool HasRequiredTextAsset(const ModelInfo& info) {
+  if (BackendEmbedsVocabulary(info.backend)) {
+    return true;
+  }
   return FamilyUsesTokenizerAsset(info.family) ? HasTokenizer(info) : HasTokens(info);
 }
 
