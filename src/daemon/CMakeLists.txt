@@ -16,6 +16,20 @@ else ()
   set(VINPUT_LOCAL_ASR_INCLUDES)
 endif ()
 
+if (VINPUT_ENABLE_WHISPERCPP)
+  find_library(WHISPER_LIB whisper REQUIRED)
+  find_path(WHISPER_INCLUDE_DIR whisper.h REQUIRED)
+  get_filename_component(WHISPER_RUNTIME_DIR "${WHISPER_LIB}" DIRECTORY)
+
+  set(VINPUT_WHISPERCPP_SOURCES)
+  set(VINPUT_WHISPERCPP_LIBS ${WHISPER_LIB})
+  set(VINPUT_WHISPERCPP_INCLUDES ${WHISPER_INCLUDE_DIR})
+else ()
+  set(VINPUT_WHISPERCPP_SOURCES)
+  set(VINPUT_WHISPERCPP_LIBS)
+  set(VINPUT_WHISPERCPP_INCLUDES)
+endif ()
+
 set(VINPUT_SYSTEMD_SERVICE_FILE "${CMAKE_CURRENT_BINARY_DIR}/vinput-daemon.service")
 set(VINPUT_DBUS_SERVICE_FILE "${CMAKE_CURRENT_BINARY_DIR}/org.vinput.Daemon.service")
 
@@ -36,6 +50,7 @@ add_library(
   asr/runtime/recognition_session_manager.cpp
   asr/runtime/async_recognition_session.cpp
   ${VINPUT_LOCAL_ASR_SOURCES}
+  ${VINPUT_WHISPERCPP_SOURCES}
   asr/backends/command_batch_backend.cpp
   asr/backends/command_streaming_backend.cpp
   audio/audio_capture.cpp
@@ -61,7 +76,10 @@ target_compile_definitions(
   daemon_core PUBLIC VINPUT_VAD_MODEL_PATH="${VINPUT_VAD_MODEL_DIR}/silero_vad.onnx"
 )
 
-target_include_directories(daemon_core PUBLIC ${CMAKE_SOURCE_DIR}/src ${VINPUT_LOCAL_ASR_INCLUDES})
+target_include_directories(
+  daemon_core PUBLIC ${CMAKE_SOURCE_DIR}/src ${VINPUT_LOCAL_ASR_INCLUDES}
+                     ${VINPUT_WHISPERCPP_INCLUDES}
+)
 
 target_link_libraries(
   daemon_core
@@ -71,6 +89,7 @@ target_link_libraries(
          readerwriterqueue::readerwriterqueue
          PkgConfig::SDBUS
          ${VINPUT_LOCAL_ASR_LIBS}
+         ${VINPUT_WHISPERCPP_LIBS}
          Threads::Threads
 )
 
@@ -80,11 +99,18 @@ set_target_properties(daemon PROPERTIES OUTPUT_NAME "vinput-daemon")
 
 target_link_libraries(daemon PRIVATE daemon_core)
 
+set(VINPUT_DAEMON_BUILD_RPATH)
 if (VINPUT_ENABLE_LOCAL_ASR)
-  set_target_properties(daemon PROPERTIES BUILD_RPATH "${SHERPA_ONNX_RUNTIME_DIR}")
-  if (VINPUT_RUNTIME_MODE STREQUAL "bundled")
-    set_target_properties(daemon PROPERTIES INSTALL_RPATH "${VINPUT_DAEMON_INSTALL_RPATH}")
-  endif ()
+  list(APPEND VINPUT_DAEMON_BUILD_RPATH "${SHERPA_ONNX_RUNTIME_DIR}")
+endif ()
+if (VINPUT_ENABLE_WHISPERCPP)
+  list(APPEND VINPUT_DAEMON_BUILD_RPATH "${WHISPER_RUNTIME_DIR}")
+endif ()
+if (VINPUT_DAEMON_BUILD_RPATH)
+  set_target_properties(daemon PROPERTIES BUILD_RPATH "${VINPUT_DAEMON_BUILD_RPATH}")
+endif ()
+if (VINPUT_ENABLE_LOCAL_ASR AND VINPUT_RUNTIME_MODE STREQUAL "bundled")
+  set_target_properties(daemon PROPERTIES INSTALL_RPATH "${VINPUT_DAEMON_INSTALL_RPATH}")
 endif ()
 
 configure_file(

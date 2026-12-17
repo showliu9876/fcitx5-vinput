@@ -26,6 +26,7 @@ include(GNUInstallDirs)
 
 option(VINPUT_BUILD_CORE "Build vinput core (daemon, CLI, GUI, data, translations)" ON)
 option(VINPUT_ENABLE_LOCAL_ASR "Build with sherpa-onnx local ASR support" ON)
+option(VINPUT_ENABLE_WHISPERCPP "Build with whisper.cpp local ASR support" OFF)
 option(VINPUT_BUILD_FCITX5_ADDON "Build the Fcitx5 input method addon" ON)
 option(VINPUT_BUILD_FCITX4_ADDON "Build the Fcitx4 input method addon" OFF)
 option(VINPUT_BUILD_IBUS_FRONTEND "Build the IBus input method frontend" OFF)
