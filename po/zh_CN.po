@@ -991,14 +991,14 @@ msgstr "录音已停止。"
 msgid "Recording stopped (scene: %s)."
 msgstr "录音已停止（场景：%s）。"
 
-#: src/cli/control/recording_actions.cpp:127
+#: src/cli/runtime/dbus_client.cpp
+msgid "Invalid recording toggle reply."
+msgstr "切换录音状态时收到无效回复。"
+
+#: src/daemon/runtime/lane_supervisor.cpp
 #, c-format
 msgid "Daemon is busy (status: %s)."
 msgstr "守护进程忙碌（状态：%s）。"
-
-#: src/cli/control/recording_actions.cpp:137
-msgid "Daemon is in error state."
-msgstr "守护进程处于错误状态。"
 
 #: src/cli/control/register_daemon.cpp:12
 msgid "Control daemon lifecycle"

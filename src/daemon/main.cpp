@@ -67,6 +67,9 @@ void WireDbusHandlers(DbusService& dbus, vinput::daemon::runtime::LaneSupervisor
     return supervisor.StopRecording(scene_id);
   });
 
+  dbus.SetToggleHandler(
+      [&](const std::string& scene_id) { return supervisor.ToggleRecording(scene_id); });
+
   dbus.SetCancelOperationHandler(
       [&](bool commit_raw_text) { return supervisor.CancelOperation(commit_raw_text); });
 

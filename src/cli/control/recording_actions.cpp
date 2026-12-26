@@ -4,7 +4,6 @@
 #include <glaze/json/json_t.hpp>
 #include <string>
 
-#include "common/dbus/dbus_interface.h"
 #include "common/i18n.h"
 
 #include "cli/runtime/dbus_client.h"
@@ -28,17 +27,7 @@ bool EnsureDaemon(vinput::cli::DbusClient& dbus, Formatter& fmt, const CliContex
   return true;
 }
 
-int DoStartRecording(vinput::cli::DbusClient& dbus, Formatter& fmt, const CliContext& ctx) {
-  std::string err;
-  if (!dbus.StartRecording(&err)) {
-    if (ctx.json_output) {
-      fmt.PrintJson({{"ok", false}, {"error", err}});
-    } else {
-      fmt.PrintError(err);
-    }
-    return 1;
-  }
-
+int ReportStart(Formatter& fmt, const CliContext& ctx) {
   if (ctx.json_output) {
     fmt.PrintJson({{"ok", true}, {"action", "start"}});
   } else {
@@ -47,20 +36,7 @@ int DoStartRecording(vinput::cli::DbusClient& dbus, Formatter& fmt, const CliCon
   return 0;
 }
 
-int DoStopRecording(vinput::cli::DbusClient& dbus, const std::string& scene_id, Formatter& fmt,
-                    const CliContext& ctx) {
-  const std::string resolved = ResolveSceneId(scene_id);
-
-  std::string err;
-  if (!dbus.StopRecording(resolved, &err)) {
-    if (ctx.json_output) {
-      fmt.PrintJson({{"ok", false}, {"error", err}});
-    } else {
-      fmt.PrintError(err);
-    }
-    return 1;
-  }
-
+int ReportStop(const std::string& resolved, Formatter& fmt, const CliContext& ctx) {
   if (ctx.json_output) {
     glz::json_t j = {{"ok", true}, {"action", "stop"}};
     if (!resolved.empty()) {
@@ -75,7 +51,7 @@ int DoStopRecording(vinput::cli::DbusClient& dbus, const std::string& scene_id, 
   return 0;
 }
 
-int ReportToggleError(Formatter& fmt, const CliContext& ctx, const std::string& msg) {
+int ReportRecordingError(Formatter& fmt, const CliContext& ctx, const std::string& msg) {
   if (ctx.json_output) {
     fmt.PrintJson({{"ok", false}, {"error", msg}});
   } else {
@@ -92,7 +68,11 @@ int RunRecordingControlStart(Formatter& fmt, const CliContext& ctx) {
     return 1;
   }
 
-  return DoStartRecording(dbus, fmt, ctx);
+  std::string err;
+  if (!dbus.StartRecording(&err)) {
+    return ReportRecordingError(fmt, ctx, err);
+  }
+  return ReportStart(fmt, ctx);
 }
 
 int RunRecordingControlStop(const std::string& scene_id, Formatter& fmt, const CliContext& ctx) {
@@ -101,7 +81,12 @@ int RunRecordingControlStop(const std::string& scene_id, Formatter& fmt, const C
     return 1;
   }
 
-  return DoStopRecording(dbus, scene_id, fmt, ctx);
+  const std::string resolved = ResolveSceneId(scene_id);
+  std::string err;
+  if (!dbus.StopRecording(resolved, &err)) {
+    return ReportRecordingError(fmt, ctx, err);
+  }
+  return ReportStop(resolved, fmt, ctx);
 }
 
 int RunRecordingControlToggle(const std::string& scene_id, Formatter& fmt, const CliContext& ctx) {
@@ -110,25 +95,11 @@ int RunRecordingControlToggle(const std::string& scene_id, Formatter& fmt, const
     return 1;
   }
 
-  std::string status;
-  std::string status_err;
-  if (!dbus.GetDaemonStatus(&status, &status_err)) {
-    return ReportToggleError(fmt, ctx, status_err);
+  const std::string resolved = ResolveSceneId(scene_id);
+  std::string action;
+  std::string err;
+  if (!dbus.ToggleRecording(resolved, action, &err)) {
+    return ReportRecordingError(fmt, ctx, err);
   }
-
-  switch (vinput::dbus::StringToStatus(status)) {
-  case vinput::dbus::Status::Starting:
-  case vinput::dbus::Status::Recording:
-    return DoStopRecording(dbus, scene_id, fmt, ctx);
-  case vinput::dbus::Status::Stopping:
-  case vinput::dbus::Status::Inferring:
-  case vinput::dbus::Status::Postprocessing:
-    return ReportToggleError(fmt, ctx,
-                             ::fmt::sprintf(_("Daemon is busy (status: %s)."), status.c_str()));
-  case vinput::dbus::Status::Error:
-    return ReportToggleError(fmt, ctx, _("Daemon is in error state."));
-  case vinput::dbus::Status::Idle:
-    return DoStartRecording(dbus, fmt, ctx);
-  }
-  return 1;
+  return action == "start" ? ReportStart(fmt, ctx) : ReportStop(resolved, fmt, ctx);
 }

@@ -61,6 +61,8 @@ static const sd_bus_vtable vtable[] = {
                   SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD(kMethodStopRecording, "s", "s", &DbusService::handleStopRecording,
                   SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD(kMethodToggleRecording, "s", "s", &DbusService::handleToggleRecording,
+                  SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD(kMethodCancelOperation, "b", "", &DbusService::handleCancelOperation,
                   SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD(kMethodGetStatus, "", "s", &DbusService::handleGetStatus,
@@ -243,6 +245,11 @@ void DbusService::SetStopHandler(std::function<MethodResult(const std::string& s
   stop_handler_ = std::move(handler);
 }
 
+void DbusService::SetToggleHandler(
+    std::function<MethodResult(const std::string& scene_id)> handler) {
+  toggle_handler_ = std::move(handler);
+}
+
 void DbusService::SetCancelOperationHandler(
     std::function<MethodResult(bool commit_raw_text)> handler) {
   cancel_operation_handler_ = std::move(handler);
@@ -342,6 +349,23 @@ int DbusService::handleStopRecording(sd_bus_message* m, void* userdata, sd_bus_e
     result = self->stop_handler_(scene_id != nullptr ? scene_id : "");
   }
   return ReplyWithMethodResult(m, error, result, "s");
+}
+
+int DbusService::handleToggleRecording(sd_bus_message* m, void* userdata, sd_bus_error* error) {
+  auto* self = static_cast<DbusService*>(userdata);
+  const char* scene_id = nullptr;
+  const int ret = sd_bus_message_read(m, "s", &scene_id);
+  if (ret <= 0) {
+    return ret < 0 ? ret : -EINVAL;
+  }
+  if (!self->toggle_handler_) {
+    return -ENOSYS;
+  }
+  try {
+    return ReplyWithMethodResult(m, error, self->toggle_handler_(scene_id), "s");
+  } catch (...) {
+    return -EIO;
+  }
 }
 
 int DbusService::handleCancelOperation(sd_bus_message* m, void* userdata, sd_bus_error* error) {

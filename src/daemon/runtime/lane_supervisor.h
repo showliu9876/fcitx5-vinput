@@ -62,6 +62,7 @@ public:
   DbusService::MethodResult StartRecording();
   DbusService::MethodResult StartCommandRecording(const std::string& selected_text);
   DbusService::MethodResult StopRecording(const std::string& scene_id);
+  DbusService::MethodResult ToggleRecording(const std::string& scene_id);
   DbusService::MethodResult CancelOperation(bool commit_raw_text);
   DbusService::MethodResult TranscribeStream(int fd, const std::string& scene_id, bool ime);
   DbusService::MethodResult ReloadAsrBackend();

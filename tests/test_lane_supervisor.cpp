@@ -216,9 +216,10 @@ void TestTranscribeStreamAndAutoReclaim() {
 
   std::mutex events_mutex;
   std::vector<std::string> stream_events;
+  bool duck = true;
 
   LaneSupervisorOptions opts{
-      .load_config = [] { return MakeConfig(/*duck=*/true); },
+      .load_config = [&duck] { return MakeConfig(duck); },
       .create_asr_session =
           [](const CoreConfig&, BackendDescriptor* desc, std::string*,
              const std::function<void()>&) {
@@ -253,6 +254,13 @@ void TestTranscribeStreamAndAutoReclaim() {
   TEST_ASSERT(res.ok);
   TEST_ASSERT(res.payload == "__stream-1__");
   TEST_ASSERT(supervisor.StreamLaneCount() == 1);
+
+  // Keep the background stream's ducking check independent of microphone activity.
+  duck = false;
+  TEST_ASSERT(supervisor.ToggleRecording("").ok);
+  TEST_ASSERT(supervisor.ToggleRecording("").ok);
+  TEST_ASSERT(supervisor.CancelOperation(false).ok);
+  TEST_ASSERT(supervisor.GetStatus() == vinput::dbus::kStatusIdle);
 
   // Pipe capacity is not guaranteed; write from a helper thread after the reader started.
   std::thread writer([&] {
@@ -389,6 +397,26 @@ void TestImeStreamHandoff() {
   TEST_ASSERT(supervisor.CancelOperation(false).ok);
   TEST_ASSERT(!microphone.IsRecording());
 
+  // Toggle the primary microphone before its first buffer, leaving the background FD alone.
+  const auto started = supervisor.ToggleRecording("");
+  TEST_ASSERT(started.ok && started.payload == "start");
+  TEST_ASSERT(microphone.IsRecording());
+  TEST_ASSERT(supervisor.GetStatus() == vinput::dbus::kStatusStarting);
+  const auto stopped = supervisor.ToggleRecording("");
+  TEST_ASSERT(stopped.ok && stopped.payload == "stop");
+  TEST_ASSERT(supervisor.GetStatus() == vinput::dbus::kStatusStopping);
+  TEST_ASSERT(!supervisor.ToggleRecording("").ok);
+  TEST_ASSERT(supervisor.GetStatus() == vinput::dbus::kStatusStopping);
+  TEST_ASSERT(supervisor.CancelOperation(false).ok);
+  TEST_ASSERT(supervisor.StreamLaneCount() == 1);
+
+  TEST_ASSERT(start_stream(writer, true).ok);
+  wait_for_status(vinput::dbus::kStatusRecording);
+  const auto stream_stop = supervisor.ToggleRecording("");
+  TEST_ASSERT(stream_stop.ok && stream_stop.payload == "stop");
+  TEST_ASSERT(supervisor.GetStatus() == vinput::dbus::kStatusIdle);
+  TEST_ASSERT(supervisor.StreamLaneCount() == 1);
+
   TEST_ASSERT(start_stream(writer, true).ok);
   TEST_ASSERT(supervisor.CancelOperation(false).ok);
   TEST_ASSERT(supervisor.GetStatus() == vinput::dbus::kStatusIdle);
@@ -407,6 +435,11 @@ void TestImeStreamHandoff() {
   writer.Reset();
   wait_for_status(vinput::dbus::kStatusIdle);
   TEST_ASSERT(supervisor.StreamLaneCount() == 1); // Only the background stream remains.
+  microphone.SetFailOnBegin(true);
+  const auto failed = supervisor.ToggleRecording("");
+  TEST_ASSERT(!failed.ok && failed.payload.empty() && !failed.message.empty());
+  TEST_ASSERT(supervisor.GetStatus() == vinput::dbus::kStatusIdle);
+  microphone.SetFailOnBegin(false);
   TEST_ASSERT(supervisor.StartRecording().ok);
 }
 
@@ -565,6 +598,7 @@ void TestPrimaryImeStatusAndClientBroadcastSequence() {
       .run_postprocess =
           [](const PostprocessRequest& req, const CoreConfig&, const std::function<void()>&,
              const std::atomic<bool>*) {
+            TEST_ASSERT(req.scene_id == "toggle-scene");
             RecognitionPipelineResult res;
             res.payload.commitText = req.text;
             return res;
@@ -592,7 +626,10 @@ void TestPrimaryImeStatusAndClientBroadcastSequence() {
   }
   TEST_ASSERT(supervisor.GetStatus() == vinput::dbus::kStatusRecording);
 
-  TEST_ASSERT(supervisor.StopRecording("").ok);
+  const auto stopped = supervisor.ToggleRecording("toggle-scene");
+  TEST_ASSERT(stopped.ok && stopped.payload == "stop");
+  TEST_ASSERT(supervisor.GetStatus() == vinput::dbus::kStatusInferring);
+  TEST_ASSERT(!supervisor.ToggleRecording("").ok);
   for (int i = 0; i < 100 && supervisor.GetStatus() != vinput::dbus::kStatusIdle; ++i) {
     supervisor.FlushDeferredActions();
     std::this_thread::sleep_for(std::chrono::milliseconds(5));

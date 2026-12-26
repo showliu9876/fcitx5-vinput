@@ -251,6 +251,25 @@ bool DbusClient::StopRecording(const std::string& scene_id, std::string* error) 
   return CallDaemonStringArg(bus_, vinput::dbus::kMethodStopRecording, scene_id, error);
 }
 
+bool DbusClient::ToggleRecording(const std::string& scene_id, std::string& action,
+                                 std::string* error) {
+  ScopedMessage reply;
+  if (!CallDaemonMethod(bus_, vinput::dbus::kMethodToggleRecording, &reply, error, "s",
+                        scene_id.c_str())) {
+    return false;
+  }
+  const char* value = nullptr;
+  if (sd_bus_message_read(reply.get(), "s", &value) <= 0 ||
+      (std::string_view(value) != "start" && std::string_view(value) != "stop")) {
+    if (error != nullptr) {
+      *error = _("Invalid recording toggle reply.");
+    }
+    return false;
+  }
+  action = value;
+  return true;
+}
+
 bool DbusClient::ReloadAsrBackend(std::string* error) {
   return CallDaemonVoid(bus_, vinput::dbus::kMethodReloadAsrBackend, error);
 }

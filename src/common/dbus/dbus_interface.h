@@ -13,6 +13,7 @@ constexpr const char* kInterface = "org.vinput.Daemon";
 constexpr const char* kMethodStartRecording = "StartRecording";
 constexpr const char* kMethodStartCommandRecording = "StartCommandRecording";
 constexpr const char* kMethodStopRecording = "StopRecording";
+constexpr const char* kMethodToggleRecording = "ToggleRecording";
 constexpr const char* kMethodCancelOperation = "CancelOperation";
 constexpr const char* kMethodGetStatus = "GetStatus";
 constexpr const char* kMethodGetAsrBackendState = "GetAsrBackendState";

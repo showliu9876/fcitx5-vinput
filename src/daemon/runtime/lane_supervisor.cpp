@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstring>
 #include <deque>
+#include <fmt/printf.h>
 #include <functional>
 #include <map>
 #include <memory>
@@ -349,6 +350,26 @@ DbusService::MethodResult LaneSupervisor::StopRecording(const std::string& scene
   return primary_lane_->Stop(/*ime=*/true, scene_id);
 }
 
+DbusService::MethodResult LaneSupervisor::ToggleRecording(const std::string& scene_id) {
+  switch (primary_lane_->CurrentPhase()) {
+  case LanePhase::Idle: {
+    const auto result = StartRecording();
+    return result.ok ? DbusService::MethodResult::Success("start") : result;
+  }
+  case LanePhase::Starting:
+  case LanePhase::Recording: {
+    const auto result = StopRecording(scene_id);
+    return result.ok ? DbusService::MethodResult::Success("stop") : result;
+  }
+  case LanePhase::Stopping:
+  case LanePhase::Inferring:
+  case LanePhase::Postprocessing:
+    break;
+  }
+  return DbusService::MethodResult::Failure(
+      ::fmt::sprintf(_("Daemon is busy (status: %s)."), GetStatus().c_str()));
+}
+
 DbusService::MethodResult LaneSupervisor::CancelOperation(bool commit_raw_text) {
   return primary_lane_->Cancel(/*ime=*/true, commit_raw_text);
 }
@@ -363,7 +384,7 @@ DbusService::MethodResult LaneSupervisor::StartPrimaryStream(vinput::file::Uniqu
   const std::string client_id = "__stream-" + std::to_string(++stream_seq_) + "__";
   auto* lane_ptr = primary_lane_.get();
   auto stream_source = std::make_unique<vinput::daemon::audio::FdStreamAudioSource>(
-      fd.Release(), [lane_ptr] { lane_ptr->NotifySourceEof(lane_ptr->CurrentToken()); });
+      fd.Release(), [lane_ptr] { lane_ptr->NotifySourceEof(lane_ptr->CurrentSessionId()); });
 
   primary_sink_->BindStream(client_id);
   auto start_result = primary_lane_->Start(/*ime=*/true, /*is_command=*/false,
@@ -392,7 +413,7 @@ DbusService::MethodResult LaneSupervisor::StartHeadlessStream(vinput::file::Uniq
 
   auto* lane_ptr = managed->lane.get();
   stream_source_ptr->SetEofCallback(
-      [lane_ptr] { lane_ptr->NotifySourceEof(lane_ptr->CurrentToken()); });
+      [lane_ptr] { lane_ptr->NotifySourceEof(lane_ptr->CurrentSessionId()); });
 
   auto start_result = managed->lane->Start(/*ime=*/false, /*is_command=*/false,
                                            /*selected_text=*/"", /*capture_device=*/"",

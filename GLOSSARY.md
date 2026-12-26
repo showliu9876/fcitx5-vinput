@@ -116,7 +116,8 @@ mutations and sample counters from `SessionLane`.
 
 `src/daemon/runtime/session_lane.{h,cpp}`. Single-threaded Actor owning one recording, recognition,
 and post-processing pipeline across six explicit phases (`Idle`, `Starting`, `Recording`, `Stopping`,
-`Inferring`, `Postprocessing`) keyed by a monotonic generation token. Gates `Recording` readiness on
+`Inferring`, `Postprocessing`). Each lane assigns an increasing internal `session_id` to each attempt
+so it can discard late events from earlier attempts. Gates `Recording` readiness on
 both first valid PCM delivery and ASR session creation, and isolates background worker completions
 and audio callbacks behind a thread-safe inbox.
 

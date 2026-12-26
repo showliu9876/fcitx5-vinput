@@ -31,6 +31,8 @@ public:
 
   bool StartRecording(std::string* error = nullptr);
   bool StopRecording(const std::string& scene_id, std::string* error = nullptr);
+  bool ToggleRecording(const std::string& scene_id, std::string& action,
+                       std::string* error = nullptr);
   bool ReloadAsrBackend(std::string* error = nullptr);
   bool TranscribeStream(int fd, const std::string& scene_id, bool ime,
                         std::string* out_client_id = nullptr, std::string* error = nullptr);

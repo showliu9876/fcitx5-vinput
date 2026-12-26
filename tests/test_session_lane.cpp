@@ -510,6 +510,8 @@ void TestCancelImmediateStartAndDuckerIsolation() {
     TEST_ASSERT(gate_cv.wait_for(lock, std::chrono::seconds(5), [&] { return gen1_entered; }));
   }
 
+  const auto first_session_id = lane.CurrentSessionId();
+  TEST_ASSERT(first_session_id != 0);
   TEST_ASSERT(lane.Cancel(true, false).ok);
   TEST_ASSERT(lane.IsIdle());
 
@@ -530,6 +532,15 @@ void TestCancelImmediateStartAndDuckerIsolation() {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   TEST_ASSERT(lane.CurrentPhase() == LanePhase::Recording);
+
+  // Deliver the old EOF only after the next recording is active.
+  const auto second_session_id = lane.CurrentSessionId();
+  TEST_ASSERT(second_session_id != first_session_id);
+  lane.NotifySourceEof(first_session_id);
+  lane.ProcessPendingEvents();
+  TEST_ASSERT(lane.CurrentSessionId() == second_session_id);
+  TEST_ASSERT(lane.CurrentPhase() == LanePhase::Recording);
+  TEST_ASSERT(source.IsRecording());
 
   // Generation 1's late session is retired without restoring generation 2's ducked volume.
   std::this_thread::sleep_for(std::chrono::milliseconds(30));
@@ -1108,7 +1119,7 @@ void TestShutdownTerminalStateAndEofBeforeFirstBuffer() {
   }
 
   // EOF arriving before the first PCM buffer disarms the readiness timer and advances to Stopping.
-  lane.NotifySourceEof(lane.CurrentToken());
+  lane.NotifySourceEof(lane.CurrentSessionId());
   lane.ProcessPendingEvents();
   TEST_ASSERT(lane.CurrentPhase() == LanePhase::Stopping);
   TEST_ASSERT(lane.NextTimeoutMs() == -1);

@@ -101,8 +101,8 @@ public:
   [[nodiscard]] bool IsIdle() const noexcept;
 
   // Notifies the lane that an FdStreamAudioSource reached EOF. Safe from any thread.
-  void NotifySourceEof(std::uint64_t token);
-  [[nodiscard]] std::uint64_t CurrentToken() const noexcept;
+  void NotifySourceEof(std::uint64_t session_id);
+  [[nodiscard]] std::uint64_t CurrentSessionId() const noexcept;
 
   // Aborts any in-flight attempt (including Inferring/Postprocessing) and returns to Idle
   // without shutting down the lane's worker thread.
@@ -136,7 +136,7 @@ private:
   };
 
   struct ActiveAttempt {
-    std::uint64_t token = 0;
+    std::uint64_t session_id = 0;
     bool ime = true;
     bool is_command = false;
     std::string selected_text;
@@ -167,36 +167,36 @@ private:
   };
 
   struct FirstBufferEvent {
-    std::uint64_t token = 0;
+    std::uint64_t session_id = 0;
     int64_t timestamp_ns = 0;
   };
   struct AudioErrorEvent {
-    std::uint64_t token = 0;
+    std::uint64_t session_id = 0;
     std::string error;
   };
   struct SourceEofEvent {
-    std::uint64_t token = 0;
+    std::uint64_t session_id = 0;
   };
   struct AsrSessionReadyEvent {
-    std::uint64_t token = 0;
+    std::uint64_t session_id = 0;
     bool ok = false;
     std::shared_ptr<vinput::daemon::asr::RecognitionSession> session;
     vinput::daemon::asr::BackendDescriptor backend;
     std::string error;
   };
   struct PreviewReadyEvent {
-    std::uint64_t token = 0;
+    std::uint64_t session_id = 0;
     std::string text;
   };
   struct RecognizedTextEvent {
-    std::uint64_t token = 0;
+    std::uint64_t session_id = 0;
     std::string text;
   };
   struct EnterPostprocessingEvent {
-    std::uint64_t token = 0;
+    std::uint64_t session_id = 0;
   };
   struct WorkerCompletedEvent {
-    std::uint64_t token = 0;
+    std::uint64_t session_id = 0;
     bool recognition_ok = true;
     std::string recognition_error;
     RecognitionPipelineResult pipeline_result;
@@ -208,17 +208,17 @@ private:
                                   EnterPostprocessingEvent, WorkerCompletedEvent, WakeOnlyEvent>;
 
   struct CreateAsrSessionTask {
-    std::uint64_t token = 0;
+    std::uint64_t session_id = 0;
     CoreConfig settings;
   };
 
   struct PreviewTask {
-    std::uint64_t token = 0;
+    std::uint64_t session_id = 0;
     vinput::daemon::asr::RecognitionSession::PreviewJob run;
   };
 
   struct ProcessOrderTask {
-    std::uint64_t token = 0;
+    std::uint64_t session_id = 0;
     vinput::daemon::asr::AudioDeliveryMode audio_delivery_mode =
         vinput::daemon::asr::AudioDeliveryMode::Chunked;
     std::shared_ptr<vinput::daemon::asr::RecognitionSession> session;
@@ -256,7 +256,7 @@ private:
   bool ApplySingleRecognitionEvent(const vinput::daemon::asr::RecognitionEvent& event);
   void ApplyRecognitionEvents(const std::vector<vinput::daemon::asr::RecognitionEvent>& events);
   [[nodiscard]] vinput::daemon::audio::AudioInputSource* ActiveAudioSource() const noexcept;
-  bool BeginAudioCapture(vinput::daemon::audio::AudioInputSource* source, std::uint64_t token,
+  bool BeginAudioCapture(vinput::daemon::audio::AudioInputSource* source, std::uint64_t session_id,
                          const std::string& target, bool is_command, std::string* error_out);
   std::size_t DrainTailOnStop();
   void CheckReadinessTimeout();
@@ -285,7 +285,7 @@ private:
   int notify_fd_ = -1;
 
   LanePhase phase_ = LanePhase::Idle;
-  std::uint64_t next_token_ = 0;
+  std::uint64_t next_session_id_ = 0;
   ActiveAttempt attempt_;
   AudioRecordingBuffer audio_buffer_;
   std::vector<std::shared_ptr<vinput::daemon::asr::RecognitionSession>> retired_sessions_;

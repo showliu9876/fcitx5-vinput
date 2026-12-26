@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <sys/eventfd.h>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <variant>
@@ -160,12 +161,12 @@ void SessionLane::PostInboxEvent(InboxEvent event) {
   WakeMainThread();
 }
 
-void SessionLane::NotifySourceEof(std::uint64_t token) {
-  PostInboxEvent(SourceEofEvent{.token = token});
+void SessionLane::NotifySourceEof(std::uint64_t session_id) {
+  PostInboxEvent(SourceEofEvent{.session_id = session_id});
 }
 
-std::uint64_t SessionLane::CurrentToken() const noexcept {
-  return attempt_.token;
+std::uint64_t SessionLane::CurrentSessionId() const noexcept {
+  return attempt_.session_id;
 }
 
 LanePhase SessionLane::CurrentPhase() const noexcept {
@@ -208,18 +209,18 @@ bool SessionLane::IsImmediateInject(vinput::client::InjectStage stage,
 }
 
 bool SessionLane::BeginAudioCapture(vinput::daemon::audio::AudioInputSource* source,
-                                    std::uint64_t token, const std::string& target, bool is_command,
-                                    std::string* error_out) {
+                                    std::uint64_t session_id, const std::string& target,
+                                    bool is_command, std::string* error_out) {
   if (source == nullptr) {
     return true;
   }
   source->SetNotifyFd(notify_fd_);
   std::string capture_error;
-  auto on_first = [this, token](int64_t ts_ns) {
-    PostInboxEvent(FirstBufferEvent{.token = token, .timestamp_ns = ts_ns});
+  auto on_first = [this, session_id](int64_t ts_ns) {
+    PostInboxEvent(FirstBufferEvent{.session_id = session_id, .timestamp_ns = ts_ns});
   };
-  auto on_err = [this, token](std::string_view err) {
-    PostInboxEvent(AudioErrorEvent{.token = token, .error = std::string(err)});
+  auto on_err = [this, session_id](std::string_view err) {
+    PostInboxEvent(AudioErrorEvent{.session_id = session_id, .error = std::string(err)});
   };
   if (source->Begin(target, std::move(on_first), std::move(on_err), &capture_error)) {
     return true;
@@ -250,7 +251,7 @@ SessionLane::Start(bool ime, bool is_command, const std::string& selected_text,
   }
 
   CoreConfig settings = deps_.load_config ? deps_.load_config() : CoreConfig{};
-  const std::uint64_t token = ++next_token_;
+  const std::uint64_t session_id = ++next_session_id_;
   const TimePoint start_at = Clock::now();
 
   audio_buffer_.Reset(static_cast<float>(settings.asr.inputGain));
@@ -259,13 +260,21 @@ SessionLane::Start(bool ime, bool is_command, const std::string& selected_text,
       audio_source_override != nullptr ? audio_source_override.get() : deps_.audio_source;
   const std::string target =
       capture_device.empty() ? settings.global.captureDevice : capture_device;
+  // A worker creation failure must leave the lane idle and the input unopened.
+  try {
+    EnsureWorkerStarted();
+  } catch (const std::system_error& e) {
+    VLOG_ERROR("failed to start recording worker: {}", e.what());
+    return DbusService::MethodResult::Failure(_("Failed to start recording."));
+  }
+
   std::string capture_error;
-  if (!BeginAudioCapture(active_source, token, target, is_command, &capture_error)) {
+  if (!BeginAudioCapture(active_source, session_id, target, is_command, &capture_error)) {
     return DbusService::MethodResult::Failure(capture_error);
   }
 
   attempt_ = ActiveAttempt{};
-  attempt_.token = token;
+  attempt_.session_id = session_id;
   attempt_.ime = ime;
   attempt_.is_command = is_command;
   attempt_.selected_text = selected_text;
@@ -286,8 +295,7 @@ SessionLane::Start(bool ime, bool is_command, const std::string& selected_text,
     deps_.event_sink->OnStatusChanged(vinput::dbus::Status::Starting, ime);
   }
 
-  EnsureWorkerStarted();
-  SubmitWorkerTask(CreateAsrSessionTask{.token = token, .settings = std::move(settings)});
+  SubmitWorkerTask(CreateAsrSessionTask{.session_id = session_id, .settings = std::move(settings)});
   return DbusService::MethodResult::Success();
 }
 
@@ -384,9 +392,9 @@ DbusService::MethodResult SessionLane::InjectText(bool ime, vinput::client::Inje
   }
 
   CoreConfig settings = deps_.load_config ? deps_.load_config() : CoreConfig{};
-  const std::uint64_t token = ++next_token_;
+  const std::uint64_t session_id = ++next_session_id_;
   attempt_ = ActiveAttempt{};
-  attempt_.token = token;
+  attempt_.session_id = session_id;
   attempt_.ime = ime;
   attempt_.is_command = false;
   attempt_.latest_final_text = text;
@@ -400,7 +408,7 @@ DbusService::MethodResult SessionLane::InjectText(bool ime, vinput::client::Inje
 
   EnsureWorkerStarted();
   SubmitWorkerTask(ProcessOrderTask{
-      .token = token,
+      .session_id = session_id,
       .audio_delivery_mode = vinput::daemon::asr::AudioDeliveryMode::Buffered,
       .session = nullptr,
       .backend = {},
@@ -473,7 +481,7 @@ std::optional<std::string> SessionLane::PendingTerminalAudioError() const {
   const std::scoped_lock lock(inbox_mutex_);
   for (const auto& event : inbox_) {
     if (const auto* err = std::get_if<AudioErrorEvent>(&event);
-        err != nullptr && err->token == attempt_.token) {
+        err != nullptr && err->session_id == attempt_.session_id) {
       return err->error;
     }
   }
@@ -501,7 +509,7 @@ void SessionLane::HandleInboxEvent(InboxEvent& event) {
 }
 
 void SessionLane::HandleFirstBuffer(const FirstBufferEvent& ev) {
-  if (ev.token != attempt_.token) {
+  if (ev.session_id != attempt_.session_id) {
     return;
   }
   // Audio sources stamp the first buffer in the same steady-clock domain as Clock.
@@ -519,7 +527,7 @@ void SessionLane::HandleFirstBuffer(const FirstBufferEvent& ev) {
 }
 
 void SessionLane::HandleAudioError(const AudioErrorEvent& ev) {
-  if (ev.token != attempt_.token ||
+  if (ev.session_id != attempt_.session_id ||
       (phase_ != LanePhase::Starting && phase_ != LanePhase::Recording &&
        phase_ != LanePhase::Stopping)) {
     return;
@@ -529,7 +537,7 @@ void SessionLane::HandleAudioError(const AudioErrorEvent& ev) {
 }
 
 void SessionLane::HandleSourceEof(const SourceEofEvent& ev) {
-  if (ev.token != attempt_.token) {
+  if (ev.session_id != attempt_.session_id) {
     return;
   }
   if (attempt_.capture_readiness == CaptureReadiness::Waiting) {
@@ -559,7 +567,7 @@ void SessionLane::HandleSourceEof(const SourceEofEvent& ev) {
 }
 
 void SessionLane::HandleAsrSessionReady(AsrSessionReadyEvent& ev) {
-  if (ev.token != attempt_.token ||
+  if (ev.session_id != attempt_.session_id ||
       (phase_ != LanePhase::Starting && phase_ != LanePhase::Stopping)) {
     if (ev.session) {
       ev.session->Cancel();
@@ -585,7 +593,7 @@ void SessionLane::HandleAsrSessionReady(AsrSessionReadyEvent& ev) {
 }
 
 void SessionLane::HandlePreviewReady(const PreviewReadyEvent& ev) {
-  if (ev.token != attempt_.token || phase_ != LanePhase::Recording) {
+  if (ev.session_id != attempt_.session_id || phase_ != LanePhase::Recording) {
     return;
   }
   attempt_.preview_in_flight = false;
@@ -600,7 +608,7 @@ void SessionLane::HandlePreviewReady(const PreviewReadyEvent& ev) {
 }
 
 void SessionLane::HandleRecognizedText(const RecognizedTextEvent& ev) {
-  if (ev.token != attempt_.token || phase_ != LanePhase::Inferring) {
+  if (ev.session_id != attempt_.session_id || phase_ != LanePhase::Inferring) {
     return;
   }
   attempt_.latest_final_text = ev.text;
@@ -610,7 +618,7 @@ void SessionLane::HandleRecognizedText(const RecognizedTextEvent& ev) {
 }
 
 void SessionLane::HandleEnterPostprocessing(const EnterPostprocessingEvent& ev) {
-  if (ev.token != attempt_.token || phase_ != LanePhase::Inferring) {
+  if (ev.session_id != attempt_.session_id || phase_ != LanePhase::Inferring) {
     return;
   }
   phase_ = LanePhase::Postprocessing;
@@ -620,7 +628,7 @@ void SessionLane::HandleEnterPostprocessing(const EnterPostprocessingEvent& ev) 
 }
 
 void SessionLane::HandleWorkerCompleted(WorkerCompletedEvent& ev) {
-  if (ev.token != attempt_.token ||
+  if (ev.session_id != attempt_.session_id ||
       (phase_ != LanePhase::Inferring && phase_ != LanePhase::Postprocessing)) {
     return;
   }
@@ -762,7 +770,7 @@ void SessionLane::MaybeSchedulePreview() {
   }
   attempt_.preview_in_flight = true;
   EnsureWorkerStarted();
-  SubmitWorkerTask(PreviewTask{.token = attempt_.token, .run = std::move(job)});
+  SubmitWorkerTask(PreviewTask{.session_id = attempt_.session_id, .run = std::move(job)});
 }
 
 bool SessionLane::ApplySingleRecognitionEvent(const vinput::daemon::asr::RecognitionEvent& event) {
@@ -953,7 +961,7 @@ void SessionLane::SubmitInferenceOrder(std::size_t total_samples) {
 
   EnsureWorkerStarted();
   SubmitWorkerTask(ProcessOrderTask{
-      .token = attempt_.token,
+      .session_id = attempt_.session_id,
       .audio_delivery_mode = attempt_.backend.capabilities.audio_delivery_mode,
       .session = std::move(attempt_.asr_session),
       .backend = attempt_.backend,
@@ -1043,8 +1051,8 @@ void SessionLane::EnsureWorkerStarted() {
   if (worker_state_ != WorkerState::Stopped) {
     return;
   }
-  worker_state_ = WorkerState::Idle;
   worker_ = std::thread([this] { WorkerMain(); });
+  worker_state_ = WorkerState::Idle;
 }
 
 void SessionLane::SubmitWorkerTask(WorkerTask task) {
@@ -1114,7 +1122,7 @@ void SessionLane::ExecutePreview(const PreviewTask& task) {
     worker_state_ = WorkerState::Idle;
   }
 
-  PostInboxEvent(PreviewReadyEvent{.token = task.token, .text = std::move(text)});
+  PostInboxEvent(PreviewReadyEvent{.session_id = task.session_id, .text = std::move(text)});
 }
 
 void SessionLane::ExecuteCreateAsrSession(const CreateAsrSessionTask& task) {
@@ -1148,7 +1156,7 @@ void SessionLane::ExecuteCreateAsrSession(const CreateAsrSessionTask& task) {
   }
 
   PostInboxEvent(AsrSessionReadyEvent{
-      .token = task.token,
+      .session_id = task.session_id,
       .ok = (session != nullptr),
       .session = std::move(session),
       .backend = std::move(descriptor),
@@ -1179,7 +1187,8 @@ bool SessionLane::RunRecognitionOnWorker(ProcessOrderTask& task, std::string* er
 
   if (!final_text.empty()) {
     task.postprocess_request.text = std::move(final_text);
-    PostInboxEvent(RecognizedTextEvent{.token = task.token, .text = task.postprocess_request.text});
+    PostInboxEvent(
+        RecognizedTextEvent{.session_id = task.session_id, .text = task.postprocess_request.text});
   }
   return true;
 }
@@ -1196,7 +1205,9 @@ void SessionLane::ExecuteProcessOrder(ProcessOrderTask task) {
         deps_.run_postprocess) {
       pipeline_result = deps_.run_postprocess(
           task.postprocess_request, task.settings,
-          [this, token = task.token] { PostInboxEvent(EnterPostprocessingEvent{.token = token}); },
+          [this, session_id = task.session_id] {
+            PostInboxEvent(EnterPostprocessingEvent{.session_id = session_id});
+          },
           task.cancel_flag.get());
     }
   } catch (const std::exception& e) {
@@ -1220,7 +1231,7 @@ void SessionLane::ExecuteProcessOrder(ProcessOrderTask task) {
   }
 
   PostInboxEvent(WorkerCompletedEvent{
-      .token = task.token,
+      .session_id = task.session_id,
       .recognition_ok = recognition_ok,
       .recognition_error = std::move(recognition_error),
       .pipeline_result = std::move(pipeline_result),
