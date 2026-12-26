@@ -42,6 +42,7 @@ struct PipeStreamContext {
   std::string target_client_id;
   std::atomic<bool> finished{false};
   std::atomic<bool> broken{false};
+  std::atomic<bool> failed{false};
 };
 
 int OnStreamEvent(sd_bus_message* msg, void* userdata, sd_bus_error* /*ret_error*/) {
@@ -59,6 +60,9 @@ int OnStreamEvent(sd_bus_message* msg, void* userdata, sd_bus_error* /*ret_error
   if (!std::cout.good()) {
     pctx->broken.store(true, std::memory_order_relaxed);
     return 0;
+  }
+  if (std::strstr(json_line, R"("status":"error")") != nullptr) {
+    pctx->failed.store(true, std::memory_order_relaxed);
   }
   if (std::strstr(json_line, R"("status":"idle")") != nullptr) {
     pctx->finished.store(true, std::memory_order_relaxed);
@@ -275,6 +279,9 @@ int RunDaemonControlPipe(const std::string& scene_id, bool ime, Formatter& /*fmt
     return 130;
   }
   if (pctx.broken.load(std::memory_order_relaxed)) {
+    return 1;
+  }
+  if (pctx.failed.load(std::memory_order_relaxed)) {
     return 1;
   }
 
