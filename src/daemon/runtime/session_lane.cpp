@@ -391,6 +391,14 @@ DbusService::MethodResult SessionLane::InjectText(bool ime, vinput::client::Inje
     return std::move(*rejected);
   }
 
+  // A worker creation failure must leave the lane idle and avoid consuming a session ID.
+  try {
+    EnsureWorkerStarted();
+  } catch (const std::system_error& e) {
+    VLOG_ERROR("failed to start post-processing worker: {}", e.what());
+    return DbusService::MethodResult::Failure(_("Failed to start recognition session."));
+  }
+
   CoreConfig settings = deps_.load_config ? deps_.load_config() : CoreConfig{};
   const std::uint64_t session_id = ++next_session_id_;
   attempt_ = ActiveAttempt{};
@@ -406,7 +414,6 @@ DbusService::MethodResult SessionLane::InjectText(bool ime, vinput::client::Inje
     deps_.event_sink->OnStatusChanged(vinput::dbus::Status::Postprocessing, ime);
   }
 
-  EnsureWorkerStarted();
   SubmitWorkerTask(ProcessOrderTask{
       .session_id = session_id,
       .audio_delivery_mode = vinput::daemon::asr::AudioDeliveryMode::Buffered,
