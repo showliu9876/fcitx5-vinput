@@ -92,22 +92,13 @@ std::string FoldHeadAndTail(const std::u32string& u32, const std::vector<Graphem
   return out;
 }
 
-std::size_t FindWrappedLineEnd(const std::u32string& u32, const std::vector<GraphemeSpan>& spans,
-                               std::size_t line_start, std::size_t line_limit,
-                               std::size_t max_width) {
+std::size_t FindWrappedLineEnd(const std::vector<GraphemeSpan>& spans, std::size_t line_start,
+                               std::size_t line_limit, std::size_t max_width) {
   std::size_t used = 0;
   std::size_t idx = line_start;
-  std::size_t last_break = line_start;
   while (idx < line_limit && (used + spans[idx].width <= max_width || idx == line_start)) {
     used += spans[idx].width;
-    const char32_t cp = u32[spans[idx].start];
-    if (unicode::is_white_space(cp) || unicode::is_terminal_punctuation(cp)) {
-      last_break = idx + 1;
-    }
     ++idx;
-  }
-  if (idx < line_limit && last_break > line_start) {
-    return last_break;
   }
   return idx;
 }
@@ -129,7 +120,7 @@ void AppendWrappedLogicalLine(const std::u32string& u32, const std::vector<Graph
   const auto max_width = static_cast<std::size_t>(max_display_width);
   std::size_t line_start = range_start;
   while (line_start < range_end) {
-    const std::size_t line_end = FindWrappedLineEnd(u32, spans, line_start, range_end, max_width);
+    const std::size_t line_end = FindWrappedLineEnd(spans, line_start, range_end, max_width);
     const std::size_t cp_start = spans[line_start].start;
     const std::size_t cp_end = (line_end < spans.size()) ? spans[line_end].start : u32.size();
     lines.push_back(EncodeSliceUtf8(u32, cp_start, cp_end - cp_start));

@@ -108,6 +108,12 @@ void TestPreeditFormatting() {
   Expect(zero_lf.size() == 2 && zero_lf[0] == "x" && zero_lf[1] == "y",
          "Zero width still splits explicit newlines");
 
+  const std::string hard_sample = "你好，1234567890abcde";
+  const auto hard_wrapped = WrapPreviewLines(hard_sample, 10);
+  Expect(hard_wrapped.size() == 3 && hard_wrapped[0] == "你好，1234" &&
+             hard_wrapped[1] == "567890abcd" && hard_wrapped[2] == "e",
+         "Hard wrap fills full visual width without stopping early at punctuation");
+
   const std::string mixed = "你好世界，这是一个很长的测试！And some ASCII words to wrap around.";
   const auto wrapped = WrapPreviewLines(mixed, 20);
   Expect(wrapped.size() >= 3, "Long mixed text wraps across multiple lines");
