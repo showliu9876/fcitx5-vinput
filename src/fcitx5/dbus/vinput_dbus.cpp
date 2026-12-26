@@ -1,4 +1,5 @@
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <fcitx-utils/capabilityflags.h>
@@ -8,6 +9,7 @@
 #include <fcitx-utils/i18n.h>
 #include <fcitx-utils/key.h>
 #include <fcitx-utils/textformatflags.h>
+#include <fcitx/candidatelist.h>
 #include <fcitx/inputcontext.h>
 #include <fcitx/inputpanel.h>
 #include <fcitx/text.h>
@@ -37,6 +39,7 @@ namespace {
 
 constexpr auto kStatusClock = 1; // POSIX CLOCK_MONOTONIC
 constexpr uint64_t kStatusSyncIntervalUsec = 200ULL * 1000;
+constexpr std::size_t kWaylandSafePreeditBytes = 3900; // Below Wayland IMv2 4000-byte limit.
 constexpr auto kPolledIdleRecoveryDelay =
     std::chrono::milliseconds(vinput::runtime::kDbusCallTimeoutMs);
 std::string StartingPreeditText() {
@@ -433,16 +436,28 @@ void VinputEngine::enterBusyState(fcitx::InputContext* ic, bool command_mode,
   if (!session_->raw_prev) {
     updateVoicePresentation(ic, preedit_text);
   } else if (postprocessing && !session_->transcript_text.empty()) {
-    const auto transcript =
-        LimitPreviewText(command_mode ? CommandTranscriptPreeditText(session_->transcript_text)
-                                      : session_->transcript_text,
-                         max_streaming_display_width_);
-    updateVoicePresentation(ic, command_mode ? ApplyingCommandPreeditText() : preedit_text,
-                            transcript);
+    updatePostprocessingPreview(ic, command_mode, preedit_text, session_->transcript_text);
   } else {
     updateLiveTranscript(ic, session_->transcript_text, preedit_text);
   }
   ensureStatusSync();
+}
+
+void VinputEngine::updatePostprocessingPreview(fcitx::InputContext* ic, bool command_mode,
+                                               const std::string& preedit_text,
+                                               const std::string& transcript_text) {
+  const std::string status_text = command_mode ? ApplyingCommandPreeditText() : preedit_text;
+  const std::string raw_text =
+      command_mode ? CommandTranscriptPreeditText(transcript_text) : transcript_text;
+  if (config_.multilinePreview.value()) {
+    const auto lines = vinput::frontend::WrapPreviewLines(raw_text, max_streaming_display_width_);
+    if (lines.size() > 1) {
+      updateVoicePresentation(ic, status_text, {}, PreeditTarget::Panel, lines);
+      return;
+    }
+  }
+  const auto transcript = LimitPreviewText(raw_text, max_streaming_display_width_);
+  updateVoicePresentation(ic, status_text, transcript);
 }
 
 void VinputEngine::finishFrontendSession(fcitx::InputContext* fallback_ic) {
@@ -802,8 +817,11 @@ void VinputEngine::handleRecognitionPartial(const std::string& transcript_text) 
 
   const bool dictating = session.phase == Session::Phase::Recording && !session.command_mode &&
                          !transcript_text.empty();
-  updateLiveTranscript(ic, transcript_text,
-                       session.command_mode ? CommandingPreeditText() : RecordingPreeditText(),
+  std::string fallback = session.command_mode ? CommandingPreeditText() : RecordingPreeditText();
+  if (session.phase == Session::Phase::Inferring) {
+    fallback = InferringPreeditText();
+  }
+  updateLiveTranscript(ic, transcript_text, fallback,
                        dictating ? PreeditTarget::InlineIfSupported : PreeditTarget::Panel);
 }
 
@@ -853,8 +871,39 @@ void VinputEngine::dismissMenusForVoiceActivity() {
 
 void VinputEngine::updateLiveTranscript(fcitx::InputContext* ic, const std::string& transcript,
                                         const std::string& fallback, PreeditTarget target) {
-  updateVoicePresentation(
-      ic, ComposeLivePreedit(transcript, fallback, max_streaming_display_width_), {}, target);
+  if (ic == nullptr) {
+    return;
+  }
+  if (transcript.empty()) {
+    updateVoicePresentation(ic, fallback, {}, target);
+    return;
+  }
+  if (target == PreeditTarget::InlineIfSupported) {
+    dismissMenusForVoiceActivity();
+    const std::string inline_text = vinput::frontend::TruncateUtf8TailBytes(
+        ComposeLivePreedit(transcript, fallback, max_streaming_display_width_),
+        kWaylandSafePreeditBytes);
+    if (updateInlinePreview(ic, inline_text)) {
+      clearPreviewCandidateList();
+      ic->inputPanel().setPreedit({});
+      ic->inputPanel().setAuxDown({});
+      ic->updatePreedit();
+      ic->updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
+      return;
+    }
+  }
+  if (!config_.multilinePreview.value()) {
+    updateVoicePresentation(ic,
+                            ComposeLivePreedit(transcript, fallback, max_streaming_display_width_),
+                            {}, PreeditTarget::Panel);
+    return;
+  }
+  const auto lines = vinput::frontend::WrapPreviewLines(transcript, max_streaming_display_width_);
+  if (lines.size() > 1) {
+    updateVoicePresentation(ic, fallback, {}, PreeditTarget::Panel, lines);
+    return;
+  }
+  updateVoicePresentation(ic, lines.empty() ? fallback : lines.front(), {}, PreeditTarget::Panel);
 }
 
 bool VinputEngine::canPreviewInline(fcitx::InputContext* context) const {
@@ -905,8 +954,23 @@ bool VinputEngine::updateInlinePreview(fcitx::InputContext* ic, const std::strin
   return true;
 }
 
+void VinputEngine::clearPreviewCandidateList(fcitx::InputContext* ic) {
+  auto* owner = preview_list_ic_.get();
+  if (owner == nullptr || (ic != nullptr && owner != ic)) {
+    return;
+  }
+  const auto owned = preview_list_.lock();
+  if (owned && owner->inputPanel().candidateList() == owned) {
+    owner->inputPanel().setCandidateList({});
+    owner->updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
+  }
+  preview_list_.reset();
+  preview_list_ic_.unwatch();
+}
+
 void VinputEngine::updateVoicePresentation(fcitx::InputContext* ic, const std::string& preedit_text,
-                                           const std::string& aux_down_text, PreeditTarget target) {
+                                           const std::string& aux_down_text, PreeditTarget target,
+                                           const std::vector<std::string>& preview_lines) {
   if (ic == nullptr) {
     return;
   }
@@ -916,13 +980,30 @@ void VinputEngine::updateVoicePresentation(fcitx::InputContext* ic, const std::s
     yieldInlinePreview(ic);
   }
   fcitx::Text preedit;
-  if (target == PreeditTarget::Panel || !updateInlinePreview(ic, preedit_text)) {
+  const bool use_inline = target != PreeditTarget::Panel && updateInlinePreview(ic, preedit_text);
+  if (!use_inline) {
     preedit.append(preedit_text);
   }
   fcitx::Text aux_down;
   aux_down.append(aux_down_text);
   ic->inputPanel().setPreedit(preedit);
   ic->inputPanel().setAuxDown(aux_down);
+  if (!use_inline && !preview_lines.empty()) {
+    if (auto* old_ic = preview_list_ic_.get(); old_ic != nullptr && old_ic != ic) {
+      clearPreviewCandidateList(old_ic);
+    }
+    // Use one DisplayOnlyCandidateWord per line for Fcitx5 5.0.5 compatibility
+    // (Text::splitByLine was added in 5.0.6).
+    auto list = std::make_unique<fcitx::DisplayOnlyCandidateList>();
+    list->setLayoutHint(fcitx::CandidateLayoutHint::Vertical);
+    list->setCursorIndex(-1);
+    list->setContent(preview_lines);
+    ic->inputPanel().setCandidateList(std::move(list));
+    preview_list_ = ic->inputPanel().candidateList();
+    preview_list_ic_ = ic->watch();
+  } else {
+    clearPreviewCandidateList();
+  }
   ic->updatePreedit();
   ic->updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
 }

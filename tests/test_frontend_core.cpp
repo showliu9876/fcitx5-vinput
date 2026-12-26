@@ -34,6 +34,8 @@ using vinput::frontend::ResolveLocalAsrProviderId;
 using vinput::frontend::StatusPreeditText;
 using vinput::frontend::TapHoldAction;
 using vinput::frontend::TriggerMode;
+using vinput::frontend::TruncateUtf8TailBytes;
+using vinput::frontend::WrapPreviewLines;
 
 void Expect(bool cond, const char* msg) {
   if (!cond) {
@@ -90,6 +92,43 @@ void TestPreeditFormatting() {
   const std::string folded = LimitPreviewText(cjk, 20);
   Expect(folded.find("...") != std::string::npos, "Long CJK text is folded with ellipsis");
   Expect(folded.size() < cjk.size(), "Folded text is shorter than original");
+
+  // WrapPreviewLines keeps every line without a hard line-count cap.
+  Expect(WrapPreviewLines("", 20).empty(), "Empty text wraps to empty lines");
+  const auto unwrapped = WrapPreviewLines(cjk, 0);
+  Expect(unwrapped.size() == 1 && unwrapped.front() == cjk, "Zero width disables wrapping");
+
+  const auto explicit_lf = WrapPreviewLines("hello\nworld", 60);
+  Expect(explicit_lf.size() == 2 && explicit_lf[0] == "hello" && explicit_lf[1] == "world",
+         "Explicit newline forces line break even within width");
+  const auto blank_lf = WrapPreviewLines("a\n\nb", 60);
+  Expect(blank_lf.size() == 3 && blank_lf[0] == "a" && blank_lf[1].empty() && blank_lf[2] == "b",
+         "Consecutive newlines preserve empty line");
+  const auto zero_lf = WrapPreviewLines("x\ny", 0);
+  Expect(zero_lf.size() == 2 && zero_lf[0] == "x" && zero_lf[1] == "y",
+         "Zero width still splits explicit newlines");
+
+  const std::string mixed = "你好世界，这是一个很长的测试！And some ASCII words to wrap around.";
+  const auto wrapped = WrapPreviewLines(mixed, 20);
+  Expect(wrapped.size() >= 3, "Long mixed text wraps across multiple lines");
+  std::string joined;
+  for (const auto& line : wrapped) {
+    joined.append(line);
+  }
+  Expect(joined == mixed, "Wrapped lines preserve every character in order");
+
+  // TruncateUtf8TailBytes stays within byte cap and never splits a UTF-8 codepoint.
+  Expect(TruncateUtf8TailBytes("short", 10) == "short", "Short text stays unchanged");
+  Expect(TruncateUtf8TailBytes("你好世界", 2) == "..", "Tiny cap truncates ellipsis safely");
+  std::string huge;
+  while (huge.size() < 200) {
+    huge.append("你好world ");
+  }
+  const std::string capped = TruncateUtf8TailBytes(huge, 50);
+  Expect(capped.size() <= 50, "Truncated output respects byte limit");
+  Expect(capped.starts_with("..."), "Truncated output starts with ellipsis");
+  Expect((static_cast<unsigned char>(capped[3]) & 0xC0U) != 0x80U,
+         "Truncated tail starts on a UTF-8 codepoint boundary");
 }
 
 class ScopedTempXdgEnv {

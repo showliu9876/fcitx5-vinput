@@ -52,5 +52,6 @@ public:
       maxStreamingDisplayWidth;
 
   fcitx::Option<bool> inlinePreview;
+  fcitx::Option<bool> multilinePreview;
   fcitx::ExternalOption modelManager;
 };

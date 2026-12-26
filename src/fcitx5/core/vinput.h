@@ -19,6 +19,7 @@
 #include <fcitx/addonfactory.h>
 #include <fcitx/addoninstance.h>
 #include <fcitx/addonmanager.h>
+#include <fcitx/candidatelist.h>
 #include <fcitx/event.h>
 #include <fcitx/instance.h>
 #include <memory>
@@ -194,12 +195,17 @@ private:
   void updateLiveTranscript(fcitx::InputContext* ic, const std::string& transcript,
                             const std::string& fallback,
                             PreeditTarget target = PreeditTarget::Panel);
+  void updatePostprocessingPreview(fcitx::InputContext* ic, bool command_mode,
+                                   const std::string& preedit_text,
+                                   const std::string& transcript_text);
   void updateVoicePresentation(fcitx::InputContext* ic, const std::string& preedit_text,
                                const std::string& aux_down_text = {},
-                               PreeditTarget target = PreeditTarget::Panel);
+                               PreeditTarget target = PreeditTarget::Panel,
+                               const std::vector<std::string>& preview_lines = {});
   void yieldInlinePreview(fcitx::InputContext* context);
   bool canPreviewInline(fcitx::InputContext* context) const;
   bool updateInlinePreview(fcitx::InputContext* ic, const std::string& text);
+  void clearPreviewCandidateList(fcitx::InputContext* ic = nullptr);
   void clearVoicePresentation(fcitx::InputContext* ic);
   void appendContextEntry(const std::string& text, const char* source, fcitx::InputContext* ic);
   void flushContextBuffer();
@@ -246,6 +252,8 @@ private:
   fcitx::InputContext* last_active_ic_ = nullptr;
   fcitx::InputContext* palette_menu_ic_ = nullptr;
   fcitx::InputContext* result_menu_ic_ = nullptr;
+  fcitx::TrackableObjectReference<fcitx::InputContext> preview_list_ic_;
+  std::weak_ptr<fcitx::CandidateList> preview_list_;
   fcitx::KeyList trigger_keys_{fcitx::Key(FcitxKey_Alt_R)};
   fcitx::KeyList command_keys_{fcitx::Key(FcitxKey_Control_R)};
   fcitx::KeyList menu_keys_{fcitx::Key(FcitxKey_Shift_R)};

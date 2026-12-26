@@ -92,6 +92,51 @@ std::string FoldHeadAndTail(const std::u32string& u32, const std::vector<Graphem
   return out;
 }
 
+std::size_t FindWrappedLineEnd(const std::u32string& u32, const std::vector<GraphemeSpan>& spans,
+                               std::size_t line_start, std::size_t line_limit,
+                               std::size_t max_width) {
+  std::size_t used = 0;
+  std::size_t idx = line_start;
+  std::size_t last_break = line_start;
+  while (idx < line_limit && (used + spans[idx].width <= max_width || idx == line_start)) {
+    used += spans[idx].width;
+    const char32_t cp = u32[spans[idx].start];
+    if (unicode::is_white_space(cp) || unicode::is_terminal_punctuation(cp)) {
+      last_break = idx + 1;
+    }
+    ++idx;
+  }
+  if (idx < line_limit && last_break > line_start) {
+    return last_break;
+  }
+  return idx;
+}
+
+void AppendWrappedLogicalLine(const std::u32string& u32, const std::vector<GraphemeSpan>& spans,
+                              std::size_t range_start, std::size_t range_end, int max_display_width,
+                              std::vector<std::string>& lines) {
+  if (range_start == range_end) {
+    lines.emplace_back();
+    return;
+  }
+  if (max_display_width <= 0) {
+    const std::size_t cp_start = spans[range_start].start;
+    const std::size_t cp_end = (range_end < spans.size()) ? spans[range_end].start : u32.size();
+    lines.push_back(EncodeSliceUtf8(u32, cp_start, cp_end - cp_start));
+    return;
+  }
+
+  const auto max_width = static_cast<std::size_t>(max_display_width);
+  std::size_t line_start = range_start;
+  while (line_start < range_end) {
+    const std::size_t line_end = FindWrappedLineEnd(u32, spans, line_start, range_end, max_width);
+    const std::size_t cp_start = spans[line_start].start;
+    const std::size_t cp_end = (line_end < spans.size()) ? spans[line_end].start : u32.size();
+    lines.push_back(EncodeSliceUtf8(u32, cp_start, cp_end - cp_start));
+    line_start = line_end;
+  }
+}
+
 } // namespace
 
 const char* StatusPreeditText(vinput::dbus::Status status, bool command_mode) {
@@ -133,6 +178,47 @@ std::string LimitPreviewText(std::string_view text, int max_display_width) {
     return KeepTailWithinWidth(u32, spans, max_width);
   }
   return FoldHeadAndTail(u32, spans, max_width, kEllipsisWidth, kEllipsis);
+}
+
+std::vector<std::string> WrapPreviewLines(std::string_view text, int max_display_width) {
+  if (text.empty()) {
+    return {};
+  }
+
+  std::u32string u32;
+  unicode::utf8::decode(text.data(), text.size(), u32);
+  const auto spans = ExtractGraphemes(u32);
+  if (spans.empty()) {
+    return {std::string(text)};
+  }
+
+  std::vector<std::string> lines;
+  std::size_t range_start = 0;
+  for (std::size_t i = 0; i < spans.size(); ++i) {
+    if (u32[spans[i].start] == U'\n') {
+      AppendWrappedLogicalLine(u32, spans, range_start, i, max_display_width, lines);
+      range_start = i + 1;
+    }
+  }
+  AppendWrappedLogicalLine(u32, spans, range_start, spans.size(), max_display_width, lines);
+  return lines;
+}
+
+std::string TruncateUtf8TailBytes(std::string_view text, std::size_t max_bytes) {
+  if (text.size() <= max_bytes) {
+    return std::string(text);
+  }
+  constexpr std::string_view kPrefix = "...";
+  if (max_bytes <= kPrefix.size()) {
+    return std::string(kPrefix.substr(0, max_bytes));
+  }
+  std::size_t start = text.size() - (max_bytes - kPrefix.size());
+  while (start < text.size() && (static_cast<unsigned char>(text[start]) & 0xC0U) == 0x80U) {
+    ++start;
+  }
+  std::string out(kPrefix);
+  out.append(text.substr(start));
+  return out;
 }
 
 std::string ComposeLivePreedit(const std::string& transcript_text, const std::string& fallback_text,
