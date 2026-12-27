@@ -240,23 +240,25 @@
     </message>
     <message>
         <location filename="../src/gui/app/mainwindow.cpp" line="56"/>
-        <source>Control</source>
-        <translation>控制</translation>
+        <source>General</source>
+        <translation>常规</translation>
+    </message>
+    <message>
+        <source>Recognition</source>
+        <translation>语音识别</translation>
+    </message>
+    <message>
+        <source>Post-processing</source>
+        <translation>后处理</translation>
+    </message>
+    <message>
+        <source>Extensions</source>
+        <translation>扩展</translation>
     </message>
     <message>
         <location filename="../src/gui/app/mainwindow.cpp" line="57"/>
         <source>Resources</source>
         <translation>资源</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/app/mainwindow.cpp" line="58"/>
-        <source>LLM</source>
-        <translation>LLM</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/app/mainwindow.cpp" line="60"/>
-        <source>Hotwords</source>
-        <translation>热词</translation>
     </message>
     <message>
         <location filename="../src/gui/app/mainwindow.cpp" line="70"/>
@@ -345,11 +347,6 @@
         <translation>停止</translation>
     </message>
     <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="124"/>
-        <source>Start with daemon</source>
-        <translation>随守护进程启动</translation>
-    </message>
-    <message>
         <source>Start with system</source>
         <translation>随系统自启</translation>
     </message>
@@ -388,16 +385,6 @@
         <translation>输入增益：</translation>
     </message>
     <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="152"/>
-        <source>Trim silence (VAD)</source>
-        <translation>裁剪静音（VAD）</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="153"/>
-        <source>Use voice activity detection to trim leading/trailing silence.</source>
-        <translation>使用语音活动检测裁剪首尾静音。</translation>
-    </message>
-    <message>
         <location filename="../src/gui/pages/control/control_page.cpp" line="157"/>
         <source>Reduce output volume while recording</source>
         <translation>录音时降低输出音量</translation>
@@ -418,36 +405,6 @@
         <translation>录音时保留的当前输出音量比例。</translation>
     </message>
     <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="166"/>
-        <source>Output volume while recording:</source>
-        <translation>录音时的输出音量：</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="181"/>
-        <source>&lt;b&gt;ASR Providers&lt;/b&gt;</source>
-        <translation>&lt;b&gt;ASR 提供商&lt;/b&gt;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="189"/>
-        <source>Edit</source>
-        <translation>编辑</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="190"/>
-        <source>Activate</source>
-        <translation>激活</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="214"/>
-        <source>&lt;b&gt;LLM Adapters&lt;/b&gt;</source>
-        <translation>&lt;b&gt;LLM 适配器&lt;/b&gt;</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="222"/>
-        <source>Automatically start this adapter when vinput-daemon starts.</source>
-        <translation>当 vinput-daemon 启动时自动启动此适配器。</translation>
-    </message>
-    <message>
         <location filename="../src/gui/pages/control/control_page.cpp" line="248"/>
         <source>Daemon Status:</source>
         <translation>守护进程状态：</translation>
@@ -463,36 +420,6 @@
         <translation>重启</translation>
     </message>
     <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="395"/>
-        <source>(not set)</source>
-        <translation>（未设置）</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="402"/>
-        <source>configured</source>
-        <translation>已配置</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="405"/>
-        <source>effective</source>
-        <translation>已生效</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="408"/>
-        <source>loading</source>
-        <translation>加载中</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="411"/>
-        <source>reload failed</source>
-        <translation>重载失败</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="477"/>
-        <source>Edit ASR Provider</source>
-        <translation>编辑 ASR 提供商</translation>
-    </message>
-    <message>
         <location filename="../src/gui/pages/control/control_page.cpp" line="507"/>
         <location filename="../src/gui/pages/control/control_page.cpp" line="531"/>
         <location filename="../src/gui/pages/control/control_page.cpp" line="636"/>
@@ -502,60 +429,6 @@
         <location filename="../src/gui/pages/control/control_page.cpp" line="775"/>
         <source>Error</source>
         <translation>错误</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="507"/>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="531"/>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="685"/>
-        <source>Failed to save config.</source>
-        <translation>保存配置失败。</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="514"/>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="538"/>
-        <source>Warning</source>
-        <translation>警告</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="515"/>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="539"/>
-        <source>Config saved, but failed to reload ASR backend: %1</source>
-        <translation>配置已保存，但重新加载 ASR 后端失败：%1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="561"/>
-        <source>running</source>
-        <translation>运行中</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="561"/>
-        <source>stopped</source>
-        <translation>已停止</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="562"/>
-        <source>autostart</source>
-        <translation>自启动</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="562"/>
-        <source>manual</source>
-        <translation>手动</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="576"/>
-        <source>Command: %1</source>
-        <translation>命令：%1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="583"/>
-        <source>Args: %1</source>
-        <translation>参数：%1</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/pages/control/control_page.cpp" line="590"/>
-        <source>Env: %1</source>
-        <translation>环境变量：%1</translation>
     </message>
     <message>
         <location filename="../src/gui/pages/control/control_page.cpp" line="697"/>
@@ -597,28 +470,135 @@
 %1</translation>
     </message>
     <message>
-        <source>[Trigger]</source>
-        <translation>[触发器]</translation>
+        <source>&lt;b&gt;Live Preview&lt;/b&gt;</source>
+        <translation>&lt;b&gt;实时预览&lt;/b&gt;</translation>
     </message>
     <message>
-        <source>[Receiver]</source>
-        <translation>[接收器]</translation>
+        <source>Preview mode:</source>
+        <translation>预览方式：</translation>
     </message>
     <message>
-        <source>Enabled</source>
-        <translation>已启用</translation>
+        <source>Single-line</source>
+        <translation>单行</translation>
     </message>
     <message>
-        <source>Disabled</source>
-        <translation>已禁用</translation>
+        <source>Keep live preview on one line in the candidate panel. Long text is abbreviated as 'head...tail'.</source>
+        <translation>在候选面板中以单行显示实时预览，过长文本会缩略为“句首...句尾”。</translation>
     </message>
     <message>
-        <source>Running</source>
-        <translation>运行中</translation>
+        <source>Multiline</source>
+        <translation>多行</translation>
     </message>
     <message>
-        <source>Running (%1)</source>
-        <translation>运行中 (%1)</translation>
+        <source>Wrap long live preview text across multiple lines without abbreviating.</source>
+        <translation>在候选面板中将较长的实时预览文本自动折行显示，不会缩略。</translation>
+    </message>
+    <message>
+        <source> cols</source>
+        <translation> 列</translation>
+    </message>
+    <message>
+        <source>Maximum visual column width before abbreviating (single-line) or wrapping (multiline). Set to 0 to disable.</source>
+        <translation>单行缩略或自动折行的最大视觉列宽。设为 0 可禁用。</translation>
+    </message>
+    <message>
+        <source>Display width:</source>
+        <translation>显示宽度：</translation>
+    </message>
+    <message>
+        <source>Non-streaming preview</source>
+        <translation>离线模型伪流式预览</translation>
+    </message>
+    <message>
+        <source>Periodically decode a recent audio window for local offline models while recording.</source>
+        <translation>录音时定期解码最近一段音频窗口，为本地离线模型提供实时预览。</translation>
+    </message>
+    <message>
+        <source>Interval:</source>
+        <translation>间隔：</translation>
+    </message>
+    <message>
+        <source>Window:</source>
+        <translation>窗口：</translation>
+    </message>
+</context>
+<context>
+    <name>vinput::gui::RecognitionPage</name>
+    <message>
+        <source>(not set)</source>
+        <translation>（未设置）</translation>
+    </message>
+    <message>
+        <source>configured</source>
+        <translation>已配置</translation>
+    </message>
+    <message>
+        <source>effective</source>
+        <translation>已生效</translation>
+    </message>
+    <message>
+        <source>loading</source>
+        <translation>加载中</translation>
+    </message>
+    <message>
+        <source>reload failed</source>
+        <translation>重载失败</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;ASR Providers&lt;/b&gt;</source>
+        <translation>&lt;b&gt;ASR 提供商&lt;/b&gt;</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <translation>编辑</translation>
+    </message>
+    <message>
+        <source>Activate</source>
+        <translation>激活</translation>
+    </message>
+    <message>
+        <source>Trim silence (VAD)</source>
+        <translation>裁剪静音（VAD）</translation>
+    </message>
+    <message>
+        <source>Use voice activity detection to trim leading/trailing silence.</source>
+        <translation>使用语音活动检测裁剪首尾静音。</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Hotwords&lt;/b&gt;</source>
+        <translation>&lt;b&gt;热词&lt;/b&gt;</translation>
+    </message>
+    <message>
+        <source>Warning</source>
+        <translation>警告</translation>
+    </message>
+    <message>
+        <source>Config saved, but failed to reload ASR backend: %1</source>
+        <translation>配置已保存，但重新加载 ASR 后端失败：%1</translation>
+    </message>
+    <message>
+        <source>Error</source>
+        <translation>错误</translation>
+    </message>
+    <message>
+        <source>Failed to load configuration: %1</source>
+        <translation>加载配置失败：%1</translation>
+    </message>
+    <message>
+        <source>Provider not found.</source>
+        <translation>未找到提供商。</translation>
+    </message>
+    <message>
+        <source>Edit ASR Provider</source>
+        <translation>编辑 ASR 提供商</translation>
+    </message>
+    <message>
+        <source>Configuration is corrupted or unreadable: %1</source>
+        <translation>配置文件已损坏或不可读：%1</translation>
+    </message>
+    <message>
+        <source>Failed to save config.</source>
+        <translation>保存配置失败。</translation>
     </message>
     <message>
         <source>The provider '%1' was removed or modified by another process.</source>
@@ -635,6 +615,37 @@
     <message>
         <source>Conflict</source>
         <translation>冲突</translation>
+    </message>
+</context>
+<context>
+    <name>vinput::gui::ExtensionsPage</name>
+    <message>
+        <source>Stopped</source>
+        <translation>已停止</translation>
+    </message>
+    <message>
+        <source>Running (%1)</source>
+        <translation>运行中 (%1)</translation>
+    </message>
+    <message>
+        <source>Running</source>
+        <translation>运行中</translation>
+    </message>
+    <message>
+        <source>[Trigger]</source>
+        <translation>[触发器]</translation>
+    </message>
+    <message>
+        <source>[Receiver]</source>
+        <translation>[接收器]</translation>
+    </message>
+    <message>
+        <source>Enabled</source>
+        <translation>已启用</translation>
+    </message>
+    <message>
+        <source>Disabled</source>
+        <translation>已禁用</translation>
     </message>
     <message>
         <source>&lt;b&gt;Client Processes&lt;/b&gt;</source>
@@ -657,12 +668,20 @@
         <translation>自动启动</translation>
     </message>
     <message>
-        <source>Edit Trigger</source>
-        <translation>编辑触发器</translation>
+        <source>Start</source>
+        <translation>启动</translation>
     </message>
     <message>
-        <source>Edit Receiver</source>
-        <translation>编辑接收器</translation>
+        <source>Stop</source>
+        <translation>停止</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <translation>编辑</translation>
+    </message>
+    <message>
+        <source>Start with daemon</source>
+        <translation>随守护进程启动</translation>
     </message>
     <message>
         <source>Automatically start this client when the daemon starts.</source>
@@ -677,6 +696,14 @@
         <translation>停止客户端失败：%1</translation>
     </message>
     <message>
+        <source>Warning</source>
+        <translation>警告</translation>
+    </message>
+    <message>
+        <source>Error</source>
+        <translation>错误</translation>
+    </message>
+    <message>
         <source>Failed to load configuration: %1</source>
         <translation>加载配置失败：%1</translation>
     </message>
@@ -685,12 +712,20 @@
         <translation>未找到该客户端。</translation>
     </message>
     <message>
-        <source>Provider not found.</source>
-        <translation>未找到提供商。</translation>
+        <source>Edit Trigger</source>
+        <translation>编辑触发器</translation>
+    </message>
+    <message>
+        <source>Edit Receiver</source>
+        <translation>编辑接收器</translation>
     </message>
     <message>
         <source>Configuration is corrupted or unreadable: %1</source>
         <translation>配置文件已损坏或不可读：%1</translation>
+    </message>
+    <message>
+        <source>Failed to save config.</source>
+        <translation>保存配置失败。</translation>
     </message>
 </context>
 <context>

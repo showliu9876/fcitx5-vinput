@@ -183,6 +183,7 @@ void VinputEngine::startVoiceRecording(fcitx::InputContext* ic, const fcitx::Key
   if (ic == nullptr) {
     return;
   }
+  refreshPreviewConfig();
   dismissMenusForVoiceActivity();
   cancelPendingStop();
 
@@ -460,9 +461,6 @@ void VinputEngine::handleKeyEvent(fcitx::Event& event) {
   const auto hotkey_match = classifyHotkey(event_key, keyEvent.isRelease());
 
   if (hotkey_match.role == HotkeyRole::None) {
-    if (!keyEvent.isRelease() && !event_key.isModifier()) {
-      yieldInlinePreview(ic);
-    }
     handleNonHotkeyKeyEvent(keyEvent);
     return;
   }

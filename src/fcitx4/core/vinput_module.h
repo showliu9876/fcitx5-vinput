@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "common/asr/recognition_result.h"
+#include "common/config/core_config_types.h"
 #include "common/dbus/dbus_interface.h"
 #include "common/frontend/palette_session.h"
 
@@ -30,6 +31,7 @@ struct VinputModule {
   vinput::frontend::PaletteSession palette;
   std::vector<vinput::result::Candidate> result_candidates;
   std::string active_scene;
+  int max_preview_width = CoreConfig::Preview::kDefaultMaxWidth;
   vinput::dbus::Status status = vinput::dbus::Status::Idle;
   ActiveHotkey active_hotkey = ActiveHotkey::None;
   FcitxKeySym active_hotkey_sym = FcitxKey_None;

@@ -21,6 +21,23 @@
 
 namespace vinput::gui {
 
+namespace {
+
+void LoadHotwordsContent(QTextEdit* editor, const QString& path) {
+  if (path.isEmpty()) {
+    editor->clear();
+    return;
+  }
+  QFile f(path);
+  if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+    editor->setPlainText(QTextStream(&f).readAll());
+    return;
+  }
+  editor->clear();
+}
+
+} // namespace
+
 HotwordPage::HotwordPage(QWidget* parent)
     : QWidget(parent), editFile_(new QLineEdit()), textContent_(new QTextEdit()),
       btnBrowse_(new QPushButton(tr("Browse..."))) {
@@ -39,17 +56,8 @@ HotwordPage::HotwordPage(QWidget* parent)
   layout->addWidget(textContent_);
 
   connect(btnBrowse_, &QPushButton::clicked, this, &HotwordPage::onBrowseClicked);
-  connect(editFile_, &QLineEdit::editingFinished, this, [this]() {
-    const QString path = editFile_->text().trimmed();
-    if (path.isEmpty()) {
-      textContent_->clear();
-      return;
-    }
-    QFile f(path);
-    if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-      textContent_->setPlainText(QTextStream(&f).readAll());
-    }
-  });
+  connect(editFile_, &QLineEdit::editingFinished, this,
+          [this]() { LoadHotwordsContent(textContent_, editFile_->text().trimmed()); });
 
   QTimer::singleShot(0, this, &HotwordPage::reload);
 }
@@ -64,14 +72,7 @@ void HotwordPage::reload() {
     }
   }
   editFile_->setText(path);
-  if (!path.isEmpty()) {
-    QFile f(path);
-    if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-      textContent_->setPlainText(QTextStream(&f).readAll());
-    }
-  } else {
-    textContent_->clear();
-  }
+  LoadHotwordsContent(textContent_, path);
 }
 
 QString HotwordPage::hotwordsFilePath() const {
@@ -89,10 +90,7 @@ void HotwordPage::onBrowseClicked() {
     return;
   }
   editFile_->setText(fileName);
-  QFile f(fileName);
-  if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-    textContent_->setPlainText(QTextStream(&f).readAll());
-  }
+  LoadHotwordsContent(textContent_, fileName);
 }
 
 } // namespace vinput::gui

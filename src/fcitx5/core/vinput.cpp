@@ -228,11 +228,11 @@ void VinputEngine::onInputContextDestroyed(fcitx::InputContext* ic) {
 
 void VinputEngine::onInputContextFocusIn(fcitx::InputContext* ic) {
   current_focused_ic_ = ic;
+  refreshPreviewConfig();
   rememberInputContext(ic);
 }
 
 void VinputEngine::onInputContextFocusOut(fcitx::InputContext* ic) {
-  yieldInlinePreview(ic);
   if (current_focused_ic_ == ic) {
     current_focused_ic_ = nullptr;
   }
@@ -258,31 +258,6 @@ void VinputEngine::onInputContextFocusOut(fcitx::InputContext* ic) {
 }
 
 void VinputEngine::registerEventHandlers() {
-  // Fcitx stops forwarding clear notifications once Preedit is revoked.
-  eventHandlers_.emplace_back(instance_->watchEvent(
-      fcitx::EventType::InputContextCapabilityAboutToChange,
-      fcitx::EventWatcherPhase::PreInputMethod, [this](fcitx::Event& event) {
-        auto& change = dynamic_cast<fcitx::CapabilityAboutToChangeEvent&>(event);
-        if (change.oldFlags().test(fcitx::CapabilityFlag::Preedit) &&
-            !change.newFlags().test(fcitx::CapabilityFlag::Preedit)) {
-          yieldInlinePreview(change.inputContext());
-        }
-      }));
-
-  for (auto type :
-       {fcitx::EventType::InputContextReset, fcitx::EventType::InputContextInputMethodDeactivated,
-        fcitx::EventType::InputContextSwitchInputMethod,
-        fcitx::EventType::InputContextCapabilityChanged}) {
-    eventHandlers_.emplace_back(instance_->watchEvent(
-        type, fcitx::EventWatcherPhase::PreInputMethod, [this, type](fcitx::Event& event) {
-          auto* context = dynamic_cast<fcitx::InputContextEvent&>(event).inputContext();
-          if (type != fcitx::EventType::InputContextCapabilityChanged ||
-              !canPreviewInline(context)) {
-            yieldInlinePreview(context);
-          }
-        }));
-  }
-
   eventHandlers_.emplace_back(instance_->watchEvent(
       fcitx::EventType::InputContextKeyEvent, fcitx::EventWatcherPhase::PreInputMethod,
       [this](fcitx::Event& event) { handleKeyEvent(event); }));
@@ -392,7 +367,6 @@ void VinputEngine::applySettings() {
   page_prev_keys_ = config_.pagePrevKeys.value();
   page_next_keys_ = config_.pageNextKeys.value();
   trigger_mode_ = config_.triggerMode.value();
-  max_streaming_display_width_ = config_.maxStreamingDisplayWidth.value();
   reloadSceneConfig();
   reloadPaletteItems();
   if (palette_menu_visible_ && palette_menu_ic_ != nullptr) {
@@ -400,8 +374,13 @@ void VinputEngine::applySettings() {
   }
 }
 
+void VinputEngine::refreshPreviewConfig() {
+  preview_config_ = LoadCoreConfig().preview;
+}
+
 void VinputEngine::reloadSceneConfig() {
   auto core_config = LoadCoreConfig();
+  preview_config_ = core_config.preview;
   scene_config_.activeSceneId = core_config.scenes.activeScene;
   scene_config_.scenes = core_config.scenes.definitions;
   active_scene_id_ = scene_config_.activeSceneId;

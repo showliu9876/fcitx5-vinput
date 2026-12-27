@@ -253,12 +253,6 @@ Fcitx4 automatically loads the global `fcitx-vinput` module addon across all act
 | Command Key | `Control_R` | Hold after selecting text to rewrite with voice command |
 | Menu / Palette Key | `Shift_R` | Fcitx5: unified command palette (`/model`, `/asr`, `/scene`, `/proc`); Fcitx4 & IBus: scene selection menu |
 
-### Inline dictation previews (Fcitx5)
-
-To see provisional speech recognition results at the cursor, set `InlinePreview=True` at the top of `~/.config/fcitx5/conf/vinput.conf` and restart Fcitx5. This requires a provider that sends partial results. The preview changes as you speak. Only the final result is inserted.
-
-The default is `False`. Vinput keeps the preview in the input panel when the application does not support inline preedit or another composition is active. Status messages, voice commands and candidate menus stay in the panel.
-
 ### Non-streaming previews (local offline models)
 
 For local non-streaming `sherpa-onnx` models (such as Parakeet TDT v3 or SenseVoice), you can opt into periodic live previews while recording by configuring top-level `preview.non_streaming` in `~/.config/vinput/config.json` and restarting `vinput-daemon`:

@@ -7,17 +7,14 @@
 #include <cstdint>
 #include <optional>
 
-#include "config.h"
-
 class QPushButton;
 
 namespace vinput::gui {
 class ControlPage;
-class ResourcePage;
+class RecognitionPage;
 class LlmPage;
-#if VINPUT_ENABLE_LOCAL_ASR
-class HotwordPage;
-#endif
+class ExtensionsPage;
+class ResourcePage;
 } // namespace vinput::gui
 
 class MainWindow : public QMainWindow {
@@ -67,9 +64,8 @@ private:
   bool checking_update_{false};
 
   vinput::gui::ControlPage* controlPage_;
-  vinput::gui::ResourcePage* resourcePage_;
+  vinput::gui::RecognitionPage* recognitionPage_;
   vinput::gui::LlmPage* llmPage_;
-#if VINPUT_ENABLE_LOCAL_ASR
-  vinput::gui::HotwordPage* hotwordPage_;
-#endif
+  vinput::gui::ExtensionsPage* extensionsPage_;
+  vinput::gui::ResourcePage* resourcePage_;
 };

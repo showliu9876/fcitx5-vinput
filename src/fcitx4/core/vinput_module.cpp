@@ -88,13 +88,21 @@ void HandleStatusChanged(VinputModule* mod, Status status) {
   }
 }
 
+void ReloadCoreSettings(VinputModule* mod) {
+  if (!mod) {
+    return;
+  }
+  const CoreConfig core = LoadCoreConfig();
+  mod->active_scene = core.scenes.activeScene;
+  mod->max_preview_width = core.preview.maxWidth;
+}
+
 void HandleRecognitionPartial(VinputModule* mod, const std::string& text) {
   if (!mod || mod->menu_mode != MenuMode::None || !mod->owns_session ||
       !IsActiveStatus(mod->status) || text.empty()) {
     return;
   }
-  UpdatePreedit(mod->instance,
-                ComposeLivePreedit(text, {}, mod->config.max_streaming_display_width));
+  UpdatePreedit(mod->instance, ComposeLivePreedit(text, {}, mod->max_preview_width));
 }
 
 void HandleRecognitionResult(VinputModule* mod, const std::string& payload) {
@@ -143,7 +151,7 @@ void OnFocusIn(void* arg) {
   if (!mod) {
     return;
   }
-  mod->active_scene = LoadCoreConfig().scenes.activeScene;
+  ReloadCoreSettings(mod);
   if (mod->dbus_client) {
     mod->dbus_client->QueryStatus();
   }
@@ -212,6 +220,7 @@ void VinputReloadConfig(void* arg) {
   auto* mod = static_cast<VinputModule*>(arg);
   if (mod) {
     LoadConfig(&mod->config);
+    ReloadCoreSettings(mod);
   }
 }
 
@@ -220,7 +229,7 @@ void* VinputCreate(FcitxInstance* instance) {
   auto* mod = new VinputModule();
   mod->instance = instance;
   LoadConfig(&mod->config);
-  mod->active_scene = LoadCoreConfig().scenes.activeScene;
+  ReloadCoreSettings(mod);
 
   DaemonCallbacks callbacks;
   callbacks.on_status_changed = [mod](Status status) { HandleStatusChanged(mod, status); };
@@ -303,7 +312,7 @@ void StartNewRecording(VinputModule* mod, ActiveHotkey hotkey) {
   mod->expecting_result = true;
   mod->owns_session = true;
   mod->status = Status::Starting;
-  mod->active_scene = LoadCoreConfig().scenes.activeScene;
+  ReloadCoreSettings(mod);
   UpdatePreedit(mod->instance, StatusPreeditText(Status::Starting, mod->command_mode));
   if (mod->command_mode) {
     mod->dbus_client->StartCommandRecording(ExtractSelectedText(mod->instance));

@@ -57,8 +57,6 @@ void BindConfigValues(VinputConfig* cfg, FcitxConfigFile* cfile) {
   FcitxConfigBindValue(cfile, "Vinput", "MenuKey", cfg->menu_key, nullptr, nullptr);
   FcitxConfigBindValue(cfile, "Vinput", "PagePrevKey", cfg->page_prev_key, nullptr, nullptr);
   FcitxConfigBindValue(cfile, "Vinput", "PageNextKey", cfg->page_next_key, nullptr, nullptr);
-  FcitxConfigBindValue(cfile, "Vinput", "MaxStreamingDisplayWidth",
-                       &cfg->max_streaming_display_width, nullptr, nullptr);
 }
 
 void FreeHotkeyArray(FcitxHotkey hotkeys[2]) {
@@ -101,7 +99,6 @@ void InitDefaultConfig(VinputConfig* cfg) {
   }
   FreeConfig(cfg);
   cfg->trigger_mode = static_cast<int>(TriggerMode::Both);
-  cfg->max_streaming_display_width = 60;
   FcitxHotkeySetKey("RALT", cfg->trigger_key);
   FcitxHotkeySetKey("RCTRL", cfg->command_key);
   FcitxHotkeySetKey("RSHIFT", cfg->menu_key);

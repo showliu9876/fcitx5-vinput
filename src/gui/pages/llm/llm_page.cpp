@@ -397,37 +397,6 @@ LlmPage::LlmPage(QWidget* parent)
       listScenes_(new QListWidget()) {
   auto* layout = new QVBoxLayout(this);
 
-  layout->addWidget(new QLabel(tr("<b>Providers</b>")));
-  auto* listLayout = new QHBoxLayout();
-  listLayout->addWidget(listProviders_);
-
-  auto* btnLayout = new QVBoxLayout();
-  btnLlmAdd_ = new QPushButton(tr("Add"));
-  btnLlmEdit_ = new QPushButton(tr("Edit"));
-  btnLlmRemove_ = new QPushButton(tr("Remove"));
-  btnLlmTest_ = new QPushButton(tr("Test"));
-  btnLayout->addWidget(btnLlmAdd_);
-  btnLayout->addWidget(btnLlmEdit_);
-  btnLayout->addWidget(btnLlmRemove_);
-  btnLayout->addWidget(btnLlmTest_);
-  btnLayout->addStretch();
-  listLayout->addLayout(btnLayout);
-  layout->addLayout(listLayout);
-
-  auto* adapterLayout = new QHBoxLayout();
-  adapterLayout->addWidget(listAdapters_);
-
-  auto* adapterBtnLayout = new QVBoxLayout();
-  btnAdapterEdit_ = new QPushButton(tr("Edit"));
-  btnAdapterRemove_ = new QPushButton(tr("Remove"));
-  adapterBtnLayout->addWidget(btnAdapterEdit_);
-  adapterBtnLayout->addWidget(btnAdapterRemove_);
-  adapterBtnLayout->addStretch();
-  adapterLayout->addLayout(adapterBtnLayout);
-
-  layout->addWidget(new QLabel(tr("<b>LLM Adapters</b>")));
-  layout->addLayout(adapterLayout);
-
   // Scenes section
   layout->addWidget(new QLabel(tr("<b>Scenes</b>")));
   auto* sceneLayout = new QHBoxLayout();
@@ -445,6 +414,38 @@ LlmPage::LlmPage(QWidget* parent)
   sceneBtnLayout->addStretch();
   sceneLayout->addLayout(sceneBtnLayout);
   layout->addLayout(sceneLayout);
+
+  // Providers section
+  layout->addWidget(new QLabel(tr("<b>Providers</b>")));
+  auto* listLayout = new QHBoxLayout();
+  listLayout->addWidget(listProviders_);
+
+  auto* btnLayout = new QVBoxLayout();
+  btnLlmAdd_ = new QPushButton(tr("Add"));
+  btnLlmEdit_ = new QPushButton(tr("Edit"));
+  btnLlmRemove_ = new QPushButton(tr("Remove"));
+  btnLlmTest_ = new QPushButton(tr("Test"));
+  btnLayout->addWidget(btnLlmAdd_);
+  btnLayout->addWidget(btnLlmEdit_);
+  btnLayout->addWidget(btnLlmRemove_);
+  btnLayout->addWidget(btnLlmTest_);
+  btnLayout->addStretch();
+  listLayout->addLayout(btnLayout);
+  layout->addLayout(listLayout);
+
+  // Adapters section
+  layout->addWidget(new QLabel(tr("<b>LLM Adapters</b>")));
+  auto* adapterLayout = new QHBoxLayout();
+  adapterLayout->addWidget(listAdapters_);
+
+  auto* adapterBtnLayout = new QVBoxLayout();
+  btnAdapterEdit_ = new QPushButton(tr("Edit"));
+  btnAdapterRemove_ = new QPushButton(tr("Remove"));
+  adapterBtnLayout->addWidget(btnAdapterEdit_);
+  adapterBtnLayout->addWidget(btnAdapterRemove_);
+  adapterBtnLayout->addStretch();
+  adapterLayout->addLayout(adapterBtnLayout);
+  layout->addLayout(adapterLayout);
 
   connect(btnLlmAdd_, &QPushButton::clicked, this, &LlmPage::onLlmAdd);
   connect(btnLlmEdit_, &QPushButton::clicked, this, &LlmPage::onLlmEdit);

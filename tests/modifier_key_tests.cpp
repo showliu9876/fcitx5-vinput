@@ -513,18 +513,7 @@ void TestPaletteItemNotificationTitleAndProcMenu(TestInputContext& ic, VinputEng
   engine.handleKeyEvent(esc_r2);
 }
 
-void StartInlineRecording(TestInputContext& field, VinputEngine& engine) {
-  engine.onInputContextFocusIn(&field);
-  fcitx::RawConfig settings;
-  settings.setValueByPath("TriggerMode", "Tap");
-  settings.setValueByPath("InlinePreview", "True");
-  engine.setConfig(settings);
-  field.setEnablePreedit(true);
-  field.setCapabilityFlags(fcitx::CapabilityFlag::Preedit);
-  engine.enterRecordingStateForTest(&field);
-}
-
-void TestInlineDefaultOff(fcitx::Instance& instance, VinputEngine& engine) {
+void TestPanelOnlyPreview(fcitx::Instance& instance, VinputEngine& engine) {
   TestInputContext field(instance);
   engine.onInputContextFocusIn(&field);
   field.setEnablePreedit(true);
@@ -533,132 +522,8 @@ void TestInlineDefaultOff(fcitx::Instance& instance, VinputEngine& engine) {
   engine.handleRecognitionPartial("hello");
   expect(field.inputPanel().clientPreedit().empty() &&
              field.inputPanel().preedit().toString() == "hello",
-         "Inline preview is off by default");
+         "Live preview must stay in the panel");
   engine.finishFrontendSessionForTest(&field);
-  engine.onInputContextFocusOut(&field);
-}
-
-void TestInlineTyping(fcitx::Instance& instance, VinputEngine& engine) {
-  TestInputContext field(instance);
-  StartInlineRecording(field, engine);
-  engine.handleRecognitionPartial("hello");
-  fcitx::KeyEvent press(&field, fcitx::Key(FcitxKey_a), false);
-  engine.handleKeyEvent(press);
-  auto& panel = field.inputPanel();
-  expect(panel.clientPreedit().empty(), "Yield before the input method handles the key");
-  panel.setClientPreedit(fcitx::Text("hello"));
-  engine.handleRecognitionPartial("hello world");
-  expect(panel.clientPreedit().toStringForCommit() == "hello", "Keep identical foreign text");
-  panel.setClientPreedit({});
-  engine.enterRecordingStateForTest(&field);
-  engine.handleRecognitionPartial("later");
-  expect(panel.clientPreedit().empty() && panel.preedit().toString() == "later",
-         "Stay in the panel after the input method finishes");
-  engine.finishFrontendSessionForTest(&field);
-  engine.onInputContextFocusOut(&field);
-}
-
-void TestInlineFocusLoss(fcitx::Instance& instance, VinputEngine& engine) {
-  TestInputContext field(instance);
-  StartInlineRecording(field, engine);
-  engine.handleRecognitionPartial("hello");
-  engine.onInputContextFocusOut(&field);
-  engine.handleRecognitionPartial("unfocused");
-  expect(field.inputPanel().clientPreedit().empty(), "Do not preview in an unfocused field");
-  engine.onInputContextFocusIn(&field);
-  engine.handleRecognitionPartial("focused");
-  expect(field.inputPanel().preedit().toString() == "focused",
-         "Refocusing must not reclaim the field");
-  engine.finishFrontendSessionForTest(&field);
-  engine.onInputContextFocusOut(&field);
-}
-
-void TestInlineInference(fcitx::Instance& instance, VinputEngine& engine) {
-  TestInputContext field(instance);
-  StartInlineRecording(field, engine);
-  engine.handleRecognitionPartial("hello");
-  engine.enterInferenceWithRawPreviewForTest(&field);
-  auto& panel = field.inputPanel();
-  expect(panel.clientPreedit().empty() && panel.preedit().toString() == "hello",
-         "Inference must move the raw transcript to the panel");
-  engine.handleRecognitionPartial("late");
-  expect(panel.preedit().toString() == "late", "Late partials stay in the panel");
-  engine.finishFrontendSessionForTest(&field);
-  engine.onInputContextFocusOut(&field);
-}
-
-void TestInlineRestrictedFields(fcitx::Instance& instance, VinputEngine& engine) {
-  for (auto restriction : {fcitx::CapabilityFlag::Password, fcitx::CapabilityFlag::Sensitive,
-                           vinput::addon::kCapabilityDisable}) {
-    TestInputContext field(instance);
-    StartInlineRecording(field, engine);
-    field.setCapabilityFlags({fcitx::CapabilityFlag::Preedit, restriction});
-    engine.handleRecognitionPartial("hello");
-    expect(field.inputPanel().clientPreedit().empty(), "Never preview in a restricted field");
-    engine.finishFrontendSessionForTest(&field);
-    engine.onInputContextFocusOut(&field);
-  }
-}
-
-void TestInlineDictation(fcitx::Instance& instance, VinputEngine& engine) {
-  TestInputContext field(instance);
-  StartInlineRecording(field, engine);
-  auto& panel = field.inputPanel();
-  expect(panel.clientPreedit().empty(), "Recording status must not appear in the field");
-  engine.handleRecognitionPartial("Goedemorgen");
-  engine.enterRecordingStateForTest(&field);
-  expect(panel.clientPreedit().toString() == "Goedemorgen" && panel.preedit().empty(),
-         "A repeated recording status must preserve the inline preview");
-  engine.handleRecognitionPartial("Goedemorgen café");
-  expect(panel.clientPreedit().toString() == "Goedemorgen café", "Partial replaces inline text");
-  expect(panel.clientPreedit().toStringForCommit().empty(), "Focus loss must not commit a partial");
-  expect(panel.preedit().empty(), "Inline text must not also appear in the panel");
-  engine.finishFrontendSessionForTest(&field);
-  expect(panel.clientPreedit().empty(), "Ending dictation must clear the preview");
-  expect(field.last_committed.empty(), "Previews must not insert text");
-  engine.onInputContextFocusOut(&field);
-}
-
-void TestInlineCapabilityLoss(fcitx::Instance& instance, VinputEngine& engine) {
-  TestInputContext field(instance);
-  StartInlineRecording(field, engine);
-  engine.handleRecognitionPartial("hello");
-  expect(field.last_preedit == "hello", "The client received the preview");
-  field.setEnablePreedit(false);
-  expect(field.last_preedit.empty(), "Clear the client before disabling preedit");
-  engine.finishFrontendSessionForTest(&field);
-  engine.onInputContextFocusOut(&field);
-}
-
-void TestExistingPanelComposition(fcitx::Instance& instance, VinputEngine& engine) {
-  TestInputContext field(instance);
-  auto& panel = field.inputPanel();
-  panel.setPreedit(fcitx::Text("composition"));
-  StartInlineRecording(field, engine);
-  engine.handleRecognitionPartial("hello");
-  expect(panel.clientPreedit().empty() && panel.preedit().toString() == "hello",
-         "An existing panel composition prevents inline preview");
-  engine.finishFrontendSessionForTest(&field);
-  engine.onInputContextFocusOut(&field);
-}
-
-void TestInlineFallback(fcitx::Instance& instance, VinputEngine& engine) {
-  TestInputContext field(instance);
-  engine.onInputContextFocusIn(&field);
-  fcitx::RawConfig settings;
-  settings.setValueByPath("InlinePreview", "True");
-  engine.setConfig(settings);
-  field.setEnablePreedit(false);
-  engine.enterRecordingStateForTest(&field);
-  engine.handleRecognitionPartial("hello");
-  expect(field.inputPanel().preedit().toString() == "hello", "Use panel without client preedit");
-  engine.finishFrontendSessionForTest(&field);
-  StartInlineRecording(field, engine);
-  field.inputPanel().setClientPreedit(fcitx::Text("other composition"));
-  engine.handleRecognitionPartial("new text");
-  engine.finishFrontendSessionForTest(&field);
-  expect(field.inputPanel().clientPreedit().toString() == "other composition",
-         "Do not replace or clear another input method's composition");
   engine.onInputContextFocusOut(&field);
 }
 
@@ -884,15 +749,7 @@ void runAllTests() {
   TestPaletteItemNotificationTitleAndProcMenu(ic, engine);
   TestInjectedPartialAndFocusTracking(instance, ic, engine);
   TestContextJournalAppField(instance);
-  TestInlineDefaultOff(instance, engine);
-  TestInlineDictation(instance, engine);
-  TestInlineTyping(instance, engine);
-  TestInlineFocusLoss(instance, engine);
-  TestInlineInference(instance, engine);
-  TestInlineRestrictedFields(instance, engine);
-  TestInlineCapabilityLoss(instance, engine);
-  TestExistingPanelComposition(instance, engine);
-  TestInlineFallback(instance, engine);
+  TestPanelOnlyPreview(instance, engine);
 
   std::cout << "\n✅ ALL TRIGGER TESTS PASSED CLEANLY!\n";
 }

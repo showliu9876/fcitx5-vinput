@@ -3,9 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <cerrno>
 #include <cstddef>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <glib.h>
@@ -28,8 +26,6 @@ namespace {
 using vinput::frontend::TriggerMode;
 
 constexpr const char* kConfigGroup = "Vinput";
-constexpr int kDefaultMaxStreamingWidth = 60;
-constexpr int kMaxStreamingWidthLimit = 500;
 constexpr guint kRelevantModMask =
     IBUS_CONTROL_MASK | IBUS_MOD1_MASK | IBUS_SHIFT_MASK | IBUS_SUPER_MASK;
 
@@ -43,8 +39,7 @@ constexpr const char* kDefaultConfigText =
     "CommandKey=Control_R\n"
     "MenuKey=Shift_R\n"
     "PagePrevKey=Page_Up KP_Page_Up\n"
-    "PageNextKey=Page_Down KP_Page_Down\n"
-    "MaxStreamingDisplayWidth=60\n";
+    "PageNextKey=Page_Down KP_Page_Down\n";
 
 std::string UpperAscii(std::string_view text) {
   std::string out(text);
@@ -203,20 +198,6 @@ void ApplyIniEntry(IbusConfig* config, std::string_view key, std::string_view va
   }
   if (key == "PageNextKey") {
     config->page_next_keys = ParseKeyList(value);
-    return;
-  }
-  if (key == "MaxStreamingDisplayWidth") {
-    const std::string raw(TrimAscii(value));
-    if (raw.empty()) {
-      return;
-    }
-    char* end = nullptr;
-    errno = 0;
-    const long parsed = std::strtol(raw.c_str(), &end, 10);
-    if (errno == 0 && end != nullptr && end != raw.c_str() && *end == '\0') {
-      config->max_streaming_display_width =
-          static_cast<int>(std::clamp<long>(parsed, 0, kMaxStreamingWidthLimit));
-    }
   }
 }
 
@@ -284,7 +265,6 @@ IbusConfig MakeDefaultIbusConfig() {
       KeySpec{.keyval = IBUS_KEY_Page_Down, .modifiers = 0},
       KeySpec{.keyval = IBUS_KEY_KP_Page_Down, .modifiers = 0},
   };
-  config.max_streaming_display_width = kDefaultMaxStreamingWidth;
   return config;
 }
 

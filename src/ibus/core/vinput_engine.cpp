@@ -199,6 +199,15 @@ void HandleStatusChanged(IBusVinputEngine* self, Status status) {
   }
 }
 
+void ReloadCoreSettings(EngineState* state) {
+  if (state == nullptr) {
+    return;
+  }
+  const CoreConfig core = LoadCoreConfig();
+  state->active_scene = core.scenes.activeScene;
+  state->max_preview_width = core.preview.maxWidth;
+}
+
 void HandleRecognitionPartial(IBusVinputEngine* self, const std::string& text) {
   auto* state = self->state;
   if (state == nullptr || !state->focused || state->menu_mode != MenuMode::None) {
@@ -210,8 +219,7 @@ void HandleRecognitionPartial(IBusVinputEngine* self, const std::string& text) {
     }
     return;
   }
-  UpdatePreedit(IBUS_ENGINE(self),
-                ComposeLivePreedit(text, {}, state->config.max_streaming_display_width));
+  UpdatePreedit(IBUS_ENGINE(self), ComposeLivePreedit(text, {}, state->max_preview_width));
 }
 
 void HandleRecognitionResult(IBusVinputEngine* self, const std::string& payload) {
@@ -277,7 +285,7 @@ void OnFocusIn(IBusEngine* engine) {
     self->state->focused = true;
     ReloadIbusConfigIfChanged(&self->state->config, &self->state->config_mtime,
                               &self->state->config_loaded);
-    self->state->active_scene = LoadCoreConfig().scenes.activeScene;
+    ReloadCoreSettings(self->state);
     if (self->state->dbus_client) {
       self->state->dbus_client->QueryStatus();
     }
@@ -339,6 +347,7 @@ static void ibus_vinput_engine_init(IBusVinputEngine* self) {
   vinput::ibus::EnsureDefaultIbusConfigFile();
   ReloadIbusConfigIfChanged(&self->state->config, &self->state->config_mtime,
                             &self->state->config_loaded);
+  ReloadCoreSettings(self->state);
 
   vinput::ibus::DaemonCallbacks callbacks;
   callbacks.on_status_changed = [self](Status status) { HandleStatusChanged(self, status); };

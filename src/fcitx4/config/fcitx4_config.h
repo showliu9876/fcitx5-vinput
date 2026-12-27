@@ -15,7 +15,6 @@ struct VinputConfig {
   FcitxHotkey menu_key[2]{};
   FcitxHotkey page_prev_key[2]{};
   FcitxHotkey page_next_key[2]{};
-  int max_streaming_display_width = 60;
 
   VinputConfig() = default;
   ~VinputConfig();

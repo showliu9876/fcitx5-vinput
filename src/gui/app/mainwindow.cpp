@@ -21,11 +21,16 @@
 #include <glaze/json/read.hpp>
 #include <optional>
 #include <string_view>
+#include <variant>
+#include <vector>
 
+#include "common/config/core_config_types.h"
+#include "common/json/json_access.h"
 #include "common/utils/downloader.h"
 #include "common/utils/file_utils.h"
 #include "common/utils/locale_utils.h"
 #include "common/utils/path_utils.h"
+#include "common/utils/version_utils.h"
 
 #include "cli/runtime/systemd_client.h"
 
@@ -36,28 +41,18 @@
 
 #include "config.h"
 #include "pages/control/control_page.h"
-#if VINPUT_ENABLE_LOCAL_ASR
-#include "pages/hotwords/hotword_page.h"
-#endif
-#include <variant>
-#include <vector>
-
-#include "common/config/core_config_types.h"
-#include "common/json/json_access.h"
-#include "common/utils/version_utils.h"
-
+#include "pages/extensions/extensions_page.h"
 #include "pages/llm/llm_page.h"
+#include "pages/recognition/recognition_page.h"
 #include "pages/resources/resource_page.h"
 
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent), tabWidget_(new QTabWidget(this)),
       controlPage_(new vinput::gui::ControlPage(this)),
-      resourcePage_(new vinput::gui::ResourcePage(this)), llmPage_(new vinput::gui::LlmPage(this))
-#if VINPUT_ENABLE_LOCAL_ASR
-      ,
-      hotwordPage_(new vinput::gui::HotwordPage(this))
-#endif
-{
+      recognitionPage_(new vinput::gui::RecognitionPage(this)),
+      llmPage_(new vinput::gui::LlmPage(this)),
+      extensionsPage_(new vinput::gui::ExtensionsPage(this)),
+      resourcePage_(new vinput::gui::ResourcePage(this)) {
   setWindowTitle(tr("Vinput Configuration"));
 
   auto* centralWidget = new QWidget(this);
@@ -69,17 +64,19 @@ MainWindow::MainWindow(QWidget* parent)
   // Sync disk-only i18n preload before pages paint titles; no network here.
   vinput::gui::I18nCache::Get().LoadFromDiskSync();
 
-  tabWidget_->addTab(controlPage_, tr("Control"));
+  tabWidget_->addTab(controlPage_, tr("General"));
+  tabWidget_->addTab(recognitionPage_, tr("Recognition"));
+  tabWidget_->addTab(llmPage_, tr("Post-processing"));
+  tabWidget_->addTab(extensionsPage_, tr("Extensions"));
   tabWidget_->addTab(resourcePage_, tr("Resources"));
-  tabWidget_->addTab(llmPage_, tr("LLM"));
-#if VINPUT_ENABLE_LOCAL_ASR
-  tabWidget_->addTab(hotwordPage_, tr("Hotwords"));
-#endif
 
   // Cross-page refresh: any config change reloads affected pages.
-  connect(controlPage_, &vinput::gui::ControlPage::configChanged, this, &MainWindow::reloadAll);
-  connect(resourcePage_, &vinput::gui::ResourcePage::configChanged, this, &MainWindow::reloadAll);
+  connect(recognitionPage_, &vinput::gui::RecognitionPage::configChanged, this,
+          &MainWindow::reloadAll);
   connect(llmPage_, &vinput::gui::LlmPage::configChanged, this, &MainWindow::reloadAll);
+  connect(extensionsPage_, &vinput::gui::ExtensionsPage::configChanged, this,
+          &MainWindow::reloadAll);
+  connect(resourcePage_, &vinput::gui::ResourcePage::configChanged, this, &MainWindow::reloadAll);
 
   // Bottom bar
   auto* bottomLayout = new QHBoxLayout();
@@ -100,6 +97,8 @@ MainWindow::MainWindow(QWidget* parent)
 
   // Initial load after pages are constructed with a warm i18n map.
   controlPage_->reload();
+  recognitionPage_->reload();
+  extensionsPage_->reload();
 
   checkNotification();
 }
@@ -108,7 +107,9 @@ MainWindow::~MainWindow() = default;
 
 void MainWindow::reloadAll() {
   controlPage_->reload();
+  recognitionPage_->reload(/*include_hotwords=*/false);
   llmPage_->reload();
+  extensionsPage_->reload();
 }
 
 void MainWindow::onSaveClicked() {
@@ -126,14 +127,21 @@ void MainWindow::onSaveClicked() {
   config.asr.normalizeAudio = controlPage_->normalizeAudio();
   config.asr.inputGain = controlPage_->inputGain();
 #if VINPUT_ENABLE_LOCAL_ASR
-  config.asr.vad.enabled = controlPage_->vadEnabled();
+  config.asr.vad.enabled = recognitionPage_->vadEnabled();
 #endif
   config.global.duckOutputWhileRecording = controlPage_->duckOutputEnabled();
   config.global.duckOutputVolume = controlPage_->duckOutputVolume();
 
+  // Save live preview settings
+  config.preview.multiline = controlPage_->multilinePreview();
+  config.preview.maxWidth = controlPage_->previewMaxWidth();
+  config.preview.nonStreaming.enabled = controlPage_->nonStreamingPreviewEnabled();
+  config.preview.nonStreaming.intervalMs = controlPage_->previewIntervalMs();
+  config.preview.nonStreaming.windowSecs = controlPage_->previewWindowSecs();
+
 #if VINPUT_ENABLE_LOCAL_ASR
   // Save hotwords
-  const QString hotwordsFile = hotwordPage_->hotwordsFilePath();
+  const QString hotwordsFile = recognitionPage_->hotwordsFilePath();
   for (auto& prov : config.asr.providers) {
     if (auto* local = std::get_if<LocalAsrProvider>(&prov)) {
       if (!hotwordsFile.isEmpty()) {
@@ -146,7 +154,7 @@ void MainWindow::onSaveClicked() {
   if (!hotwordsFile.isEmpty()) {
     // Write hotwords content to file
     if (!vinput::file::AtomicWriteTextFile(hotwordsFile.toStdString(),
-                                           hotwordPage_->hotwordsContent().toStdString())) {
+                                           recognitionPage_->hotwordsContent().toStdString())) {
       QMessageBox::critical(this, tr("Error"), tr("Failed to save hotwords file."));
       return;
     }

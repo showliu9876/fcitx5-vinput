@@ -1135,27 +1135,6 @@ msgstr ""
 msgid "Trigger Mode"
 msgstr "触发模式"
 
-#: src/fcitx5/config/vinput_config.cpp:121
-msgid "Show live dictation in the text field"
-msgstr "在输入框内实时预览听写内容"
-
-#: src/fcitx5/config/vinput_config.cpp:122
-msgid "Show multiline preview in the candidate panel"
-msgstr "在候选框中多行预览听写内容"
-
-#: src/common/config/vinput_config.cpp:93
-msgid "Max Streaming Display Width"
-msgstr "流式识别最大显示列宽"
-
-#: src/common/config/vinput_config.cpp:97
-msgid ""
-"Maximum visual column width for live streaming recognition preview. Older "
-"text is folded into 'head...tail'. Set to 0 to disable folding. Default is "
-"60."
-msgstr ""
-"实时流式识别预览的最大视觉显示列宽。较早的内容会被折叠为“句首...句尾”。设为 "
-"0 则禁用折叠。默认值为 60。"
-
 #: src/common/config/vinput_config.cpp:121
 msgid "Open Vinput Settings"
 msgstr "打开 Vinput 设置"

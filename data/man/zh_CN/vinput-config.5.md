@@ -145,7 +145,6 @@ CommandKeys=Control_R
 MenuKey=Shift_R
 PagePrevKeys=Page_Up,KP_Page_Up
 PageNextKeys=Page_Down,KP_Page_Down
-MaxStreamingDisplayWidth=60
 ```
 
 **TriggerMode** (*枚举值: Tap, Hold, Both*)
@@ -159,9 +158,6 @@ MaxStreamingDisplayWidth=60
 
 **MenuKey** (*按键列表*)
 :   打开统一命令面板（Command Palette）的快捷键（默认：右 Shift）。它替代旧的 `SceneMenuKey`；`AsrMenuKey` 已移除。
-
-**MaxStreamingDisplayWidth** (*整数*, `0` - `500`)
-:   实时流式识别预览的最大视觉显示列宽。超出时自动将较早文字折叠为“句首...句尾”。设为 `0` 则禁用折叠（默认：`60`）。
 
 # 文件
 *~/.config/vinput/config.json*

@@ -48,10 +48,5 @@ public:
                 fcitx::DefaultMarshaller<fcitx::KeyList>, fcitx::ToolTipAnnotation>
       pageNextKeys;
 
-  fcitx::Option<int, fcitx::IntConstrain, fcitx::DefaultMarshaller<int>, fcitx::ToolTipAnnotation>
-      maxStreamingDisplayWidth;
-
-  fcitx::Option<bool> inlinePreview;
-  fcitx::Option<bool> multilinePreview;
   fcitx::ExternalOption modelManager;
 };

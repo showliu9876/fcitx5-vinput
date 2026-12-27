@@ -102,7 +102,7 @@ int main(int argc, char* argv[]) {
   }
 
   MainWindow window;
-  window.resize(600, 400);
+  window.resize(840, 600);
   window.show();
 
   return QApplication::exec();

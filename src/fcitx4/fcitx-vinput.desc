@@ -35,12 +35,5 @@ Type=Hotkey
 DefaultValue=PGDN KPPGDOWN
 Description=Next Page Keys
 
-[Vinput/MaxStreamingDisplayWidth]
-Type=Integer
-DefaultValue=60
-Min=0
-Max=500
-Description=Max Streaming Display Width
-
 [DescriptionFile]
 LocaleDomain=fcitx5-vinput

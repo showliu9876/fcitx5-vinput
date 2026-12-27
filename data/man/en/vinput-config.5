@@ -163,7 +163,6 @@ CommandKeys=Control_R
 MenuKey=Shift_R
 PagePrevKeys=Page_Up,KP_Page_Up
 PageNextKeys=Page_Down,KP_Page_Down
-MaxStreamingDisplayWidth=60
 .EE
 .TP
 \f[B]TriggerMode\f[R] (\f[I]enum: Tap, Hold, Both\f[R])
@@ -182,12 +181,6 @@ Control).
 Keys used to open the unified command palette (default: Right Shift).
 This replaces the old \f[CR]SceneMenuKey\f[R]; \f[CR]AsrMenuKey\f[R] was
 removed.
-.TP
-\f[B]MaxStreamingDisplayWidth\f[R] (\f[I]integer\f[R], \f[CR]0\f[R] \- \f[CR]500\f[R])
-Maximum visual column width for live streaming recognition preview.
-Older text is folded into \(aqhead...tail\(aq to keep the preedit
-tooltip within bounds.
-Set to \f[CR]0\f[R] to disable folding (default: \f[CR]60\f[R]).
 .SH FILES
 .TP
 \f[I]\(ti/.config/vinput/config.json\f[R]

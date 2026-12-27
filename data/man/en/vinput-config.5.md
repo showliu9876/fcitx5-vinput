@@ -145,7 +145,6 @@ CommandKeys=Control_R
 MenuKey=Shift_R
 PagePrevKeys=Page_Up,KP_Page_Up
 PageNextKeys=Page_Down,KP_Page_Down
-MaxStreamingDisplayWidth=60
 ```
 
 **TriggerMode** (*enum: Tap, Hold, Both*)
@@ -159,9 +158,6 @@ MaxStreamingDisplayWidth=60
 
 **MenuKey** (*key list*)
 :   Keys used to open the unified command palette (default: Right Shift). This replaces the old `SceneMenuKey`; `AsrMenuKey` was removed.
-
-**MaxStreamingDisplayWidth** (*integer*, `0` - `500`)
-:   Maximum visual column width for live streaming recognition preview. Older text is folded into 'head...tail' to keep the preedit tooltip within bounds. Set to `0` to disable folding (default: `60`).
 
 # FILES
 *~/.config/vinput/config.json*

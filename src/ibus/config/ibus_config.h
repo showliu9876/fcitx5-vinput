@@ -21,7 +21,6 @@ struct IbusConfig {
   std::vector<KeySpec> menu_keys;
   std::vector<KeySpec> page_prev_keys;
   std::vector<KeySpec> page_next_keys;
-  int max_streaming_display_width = 60;
 };
 
 std::filesystem::path IbusConfigPath();

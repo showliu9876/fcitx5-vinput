@@ -21,6 +21,8 @@ set(VINPUT_GUI_SOURCES
     dialogs/adapter_dialog.cpp
     dialogs/client_dialog.cpp
     pages/control/control_page.cpp
+    pages/recognition/recognition_page.cpp
+    pages/extensions/extensions_page.cpp
     pages/resources/resource_page.cpp
     pages/llm/llm_page.cpp
 )
@@ -34,6 +36,8 @@ set(VINPUT_GUI_HEADERS
     utils/im_env.h
     dialogs/client_dialog.h
     pages/control/control_page.h
+    pages/recognition/recognition_page.h
+    pages/extensions/extensions_page.h
     pages/resources/resource_page.h
     pages/llm/llm_page.h
 )
