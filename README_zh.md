@@ -255,17 +255,18 @@ Fcitx4 会自动加载全局模块 `fcitx-vinput`，在任意 Fcitx4 输入法�
 
 ### 本地非流式模型预览
 
-对于本地非流式 `sherpa-onnx` 模型（如 Parakeet TDT v3、SenseVoice 等），可以在 `~/.config/vinput/config.json` 中对应 `type: "local"` 的 ASR 服务商条目下启用 `non_streaming_preview` 并重启 `vinput-daemon`：
+对于本地非流式 `sherpa-onnx` 模型（如 Parakeet TDT v3、SenseVoice 等），可以在 `~/.config/vinput/config.json` 的顶层 `preview.non_streaming` 中启用并重启 `vinput-daemon`：
 
 ```json
 {
-  "id": "sherpa-onnx",
-  "type": "local",
-  "model": "sherpa-onnx-parakeet-tdt-0.6b-v3-int8",
-  "non_streaming_preview": {
-    "enabled": true,
-    "interval_ms": 500,
-    "window_secs": 10
+  "preview": {
+    "multiline": false,
+    "max_width": 60,
+    "non_streaming": {
+      "enabled": true,
+      "interval_ms": 500,
+      "window_secs": 10
+    }
   }
 }
 ```

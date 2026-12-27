@@ -180,16 +180,7 @@ void NormalizeAsrProviders(std::vector<AsrProvider>* providers) {
       std::cerr << "Ignoring duplicate ASR provider '" << id << "'\n";
       continue;
     }
-    if (auto* local = std::get_if<LocalAsrProvider>(&provider)) {
-      local->nonStreamingPreview.intervalMs =
-          std::clamp(local->nonStreamingPreview.intervalMs,
-                     LocalAsrProvider::NonStreamingPreview::kMinIntervalMs,
-                     LocalAsrProvider::NonStreamingPreview::kMaxIntervalMs);
-      local->nonStreamingPreview.windowSecs =
-          std::clamp(local->nonStreamingPreview.windowSecs,
-                     LocalAsrProvider::NonStreamingPreview::kMinWindowSecs,
-                     LocalAsrProvider::NonStreamingPreview::kMaxWindowSecs);
-    } else if (auto* cmd = std::get_if<CommandAsrProvider>(&provider)) {
+    if (auto* cmd = std::get_if<CommandAsrProvider>(&provider)) {
       if (cmd->command.empty()) {
         std::cerr << "Ignoring command ASR provider '" << id << "' with empty command\n";
         continue;
@@ -251,6 +242,17 @@ void NormalizeSceneDefinitions(std::vector<vinput::scene::Definition>* definitio
   *definitions = std::move(normalized);
 }
 
+void NormalizePreviewSection(CoreConfig::Preview* preview) {
+  preview->maxWidth = std::clamp(preview->maxWidth, CoreConfig::Preview::kMinMaxWidth,
+                                 CoreConfig::Preview::kMaxMaxWidth);
+  preview->nonStreaming.intervalMs = std::clamp(preview->nonStreaming.intervalMs,
+                                                CoreConfig::Preview::NonStreaming::kMinIntervalMs,
+                                                CoreConfig::Preview::NonStreaming::kMaxIntervalMs);
+  preview->nonStreaming.windowSecs = std::clamp(preview->nonStreaming.windowSecs,
+                                                CoreConfig::Preview::NonStreaming::kMinWindowSecs,
+                                                CoreConfig::Preview::NonStreaming::kMaxWindowSecs);
+}
+
 void NormalizeScenesSection(CoreConfig::Scenes* scenes) {
   NormalizeSceneDefinitions(&scenes->definitions);
   if (!scenes->activeScene.empty() &&
@@ -268,6 +270,7 @@ void NormalizeCoreConfig(CoreConfig* config) {
   }
 
   ClampAudioKnobs(config);
+  NormalizePreviewSection(&config->preview);
   NormalizeRegistrySection(&config->registry);
   NormalizeLlmProviders(&config->llm.providers);
   NormalizeLlmAdapters(&config->llm.adapters);

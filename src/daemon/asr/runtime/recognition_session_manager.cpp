@@ -68,9 +68,9 @@ std::string BuildRuntimeSignature(const CoreConfig& config) {
     provider_json["model"] = local->model;
     provider_json["hotwords_file"] = local->hotwordsFile;
     provider_json["vad_enabled"] = config.asr.vad.enabled;
-    provider_json["non_streaming_preview_enabled"] = local->nonStreamingPreview.enabled;
-    provider_json["non_streaming_preview_interval_ms"] = local->nonStreamingPreview.intervalMs;
-    provider_json["non_streaming_preview_window_secs"] = local->nonStreamingPreview.windowSecs;
+    provider_json["non_streaming_preview_enabled"] = config.preview.nonStreaming.enabled;
+    provider_json["non_streaming_preview_interval_ms"] = config.preview.nonStreaming.intervalMs;
+    provider_json["non_streaming_preview_window_secs"] = config.preview.nonStreaming.windowSecs;
   } else if (const auto* command = std::get_if<CommandAsrProvider>(provider)) {
     provider_json["command"] = command->command;
     provider_json["args"] = vinput::json::FromStrings(command->args);

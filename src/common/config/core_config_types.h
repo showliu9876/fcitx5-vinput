@@ -48,24 +48,8 @@ struct AsrProviderBase {
 };
 
 struct LocalAsrProvider : AsrProviderBase {
-  struct NonStreamingPreview {
-    static constexpr int kDefaultIntervalMs = 500;
-    static constexpr int kMinIntervalMs = 100;
-    static constexpr int kMaxIntervalMs = 10000;
-    static constexpr int kDefaultWindowSecs = 10;
-    static constexpr int kMinWindowSecs = 1;
-    static constexpr int kMaxWindowSecs = 30;
-
-    bool enabled{false};
-    int intervalMs{kDefaultIntervalMs};
-    int windowSecs{kDefaultWindowSecs};
-
-    [[nodiscard]] bool operator==(const NonStreamingPreview&) const = default;
-  };
-
   std::string model;
   std::string hotwordsFile;
-  NonStreamingPreview nonStreamingPreview;
 };
 
 struct CommandAsrProvider : AsrProviderBase {
@@ -102,6 +86,33 @@ struct CoreConfig {
     bool duckOutputWhileRecording{false};
     double duckOutputVolume{0.25};
   } global;
+
+  struct Preview {
+    struct NonStreaming {
+      static constexpr int kDefaultIntervalMs = 500;
+      static constexpr int kMinIntervalMs = 100;
+      static constexpr int kMaxIntervalMs = 10000;
+      static constexpr int kDefaultWindowSecs = 10;
+      static constexpr int kMinWindowSecs = 1;
+      static constexpr int kMaxWindowSecs = 30;
+
+      bool enabled{false};
+      int intervalMs{kDefaultIntervalMs};
+      int windowSecs{kDefaultWindowSecs};
+
+      [[nodiscard]] bool operator==(const NonStreaming&) const = default;
+    };
+
+    static constexpr int kDefaultMaxWidth = 60;
+    static constexpr int kMinMaxWidth = 0;
+    static constexpr int kMaxMaxWidth = 500;
+
+    bool multiline{false};
+    int maxWidth{kDefaultMaxWidth};
+    NonStreaming nonStreaming;
+
+    [[nodiscard]] bool operator==(const Preview&) const = default;
+  } preview;
 
   struct Llm {
     std::vector<LlmProvider> providers;

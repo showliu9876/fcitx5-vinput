@@ -587,18 +587,18 @@ struct PreviewConfig {
 };
 
 [[nodiscard]] PreviewConfig
-ResolvePreviewConfig(const LocalAsrProvider::NonStreamingPreview& cfg) noexcept {
+ResolvePreviewConfig(const CoreConfig::Preview::NonStreaming& cfg) noexcept {
   if (!cfg.enabled) {
     return {};
   }
   constexpr std::size_t kSamplesPerMs = 16;
   constexpr std::size_t kSamplesPerSec = 16000;
   const auto interval_ms = static_cast<std::size_t>(
-      std::clamp(cfg.intervalMs, LocalAsrProvider::NonStreamingPreview::kMinIntervalMs,
-                 LocalAsrProvider::NonStreamingPreview::kMaxIntervalMs));
+      std::clamp(cfg.intervalMs, CoreConfig::Preview::NonStreaming::kMinIntervalMs,
+                 CoreConfig::Preview::NonStreaming::kMaxIntervalMs));
   const auto window_secs = static_cast<std::size_t>(
-      std::clamp(cfg.windowSecs, LocalAsrProvider::NonStreamingPreview::kMinWindowSecs,
-                 LocalAsrProvider::NonStreamingPreview::kMaxWindowSecs));
+      std::clamp(cfg.windowSecs, CoreConfig::Preview::NonStreaming::kMinWindowSecs,
+                 CoreConfig::Preview::NonStreaming::kMaxWindowSecs));
   return PreviewConfig{
       .enabled = true,
       .interval_samples = kSamplesPerMs * interval_ms,
@@ -865,7 +865,7 @@ CreateSherpaOfflineBackend(const CoreConfig& config, const LocalAsrProvider& pro
   }
   return std::make_unique<SherpaOfflineBackend>(
       context.info, std::move(context.asr_config), provider.id,
-      ResolvePreviewConfig(provider.nonStreamingPreview), std::move(notification_sink));
+      ResolvePreviewConfig(config.preview.nonStreaming), std::move(notification_sink));
 }
 
 } // namespace vinput::daemon::asr

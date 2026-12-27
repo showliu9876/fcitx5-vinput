@@ -261,17 +261,18 @@ The default is `False`. Vinput keeps the preview in the input panel when the app
 
 ### Non-streaming previews (local offline models)
 
-For local non-streaming `sherpa-onnx` models (such as Parakeet TDT v3 or SenseVoice), you can opt into periodic live previews while recording by adding `non_streaming_preview` to the `type: "local"` ASR provider in `~/.config/vinput/config.json` and restarting `vinput-daemon`:
+For local non-streaming `sherpa-onnx` models (such as Parakeet TDT v3 or SenseVoice), you can opt into periodic live previews while recording by configuring top-level `preview.non_streaming` in `~/.config/vinput/config.json` and restarting `vinput-daemon`:
 
 ```json
 {
-  "id": "sherpa-onnx",
-  "type": "local",
-  "model": "sherpa-onnx-parakeet-tdt-0.6b-v3-int8",
-  "non_streaming_preview": {
-    "enabled": true,
-    "interval_ms": 500,
-    "window_secs": 10
+  "preview": {
+    "multiline": false,
+    "max_width": 60,
+    "non_streaming": {
+      "enabled": true,
+      "interval_ms": 500,
+      "window_secs": 10
+    }
   }
 }
 ```

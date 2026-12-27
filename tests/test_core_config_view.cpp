@@ -346,8 +346,9 @@ void TestSceneValidation() {
          "Error must reject empty model for LLM provider");
 }
 
-void TestLocalAsrNonStreamingPreviewConfig() {
-  // Default omission keeps preview disabled with default bounds.
+void TestTopLevelPreviewConfig() {
+  // Default omission on input loads defaults and serializes full preview section
+  // so CLI path-based updates (e.g. /preview/non_streaming/enabled) can find nodes.
   {
     const std::string json = R"({
   "version": ">=3.0.0",
@@ -364,38 +365,43 @@ void TestLocalAsrNonStreamingPreviewConfig() {
 })";
     CoreConfig parsed;
     std::string error;
-    Expect(CoreConfigFromJson(json, &parsed, &error), "Default local provider JSON must parse");
-    const vinput::config::CoreConfigView view(parsed);
-    const auto* local_variant = view.ActiveLocalAsrProvider();
-    Expect(local_variant != nullptr, "Active local provider must exist");
-    const auto& preview = std::get<LocalAsrProvider>(*local_variant).nonStreamingPreview;
-    Expect(!preview.enabled, "Preview must default to disabled");
-    Expect(preview.intervalMs == LocalAsrProvider::NonStreamingPreview::kDefaultIntervalMs,
+    Expect(CoreConfigFromJson(json, &parsed, &error), "Default preview config JSON must parse");
+    const auto& preview = parsed.preview;
+    Expect(!preview.multiline, "Preview must default to single-line");
+    Expect(preview.maxWidth == CoreConfig::Preview::kDefaultMaxWidth, "Default maxWidth mismatch");
+    Expect(!preview.nonStreaming.enabled, "non_streaming preview must default to disabled");
+    Expect(preview.nonStreaming.intervalMs == CoreConfig::Preview::NonStreaming::kDefaultIntervalMs,
            "Default intervalMs mismatch");
-    Expect(preview.windowSecs == LocalAsrProvider::NonStreamingPreview::kDefaultWindowSecs,
+    Expect(preview.nonStreaming.windowSecs == CoreConfig::Preview::NonStreaming::kDefaultWindowSecs,
            "Default windowSecs mismatch");
 
     const std::string serialized = CoreConfigToJson(parsed);
-    Expect(serialized.find("non_streaming_preview") == std::string::npos,
-           "Default preview settings must be omitted on write");
+    Expect(serialized.find("\"preview\"") != std::string::npos,
+           "Default preview section must be emitted for CLI path updates");
+    Expect(serialized.find("\"non_streaming\"") != std::string::npos,
+           "Default non_streaming section must be emitted for CLI path updates");
   }
 
   // Explicit settings round-trip and normalize clamps out-of-range values.
   {
     const std::string json = R"({
   "version": ">=3.0.0",
+  "preview": {
+    "multiline": true,
+    "max_width": 999,
+    "non_streaming": {
+      "enabled": true,
+      "interval_ms": 25,
+      "window_secs": 120
+    }
+  },
   "asr": {
     "active_provider": "sherpa-onnx",
     "providers": [
       {
         "id": "sherpa-onnx",
         "type": "local",
-        "model": "parakeet-tdt-v3",
-        "non_streaming_preview": {
-          "enabled": true,
-          "interval_ms": 25,
-          "window_secs": 120
-        }
+        "model": "parakeet-tdt-v3"
       }
     ]
   }
@@ -405,25 +411,38 @@ void TestLocalAsrNonStreamingPreviewConfig() {
     Expect(CoreConfigFromJson(json, &parsed, &error), "Explicit preview JSON must parse");
     NormalizeCoreConfig(&parsed);
 
-    const auto& local = std::get<LocalAsrProvider>(parsed.asr.providers.front());
-    Expect(local.nonStreamingPreview.enabled, "Preview enabled flag must persist");
-    Expect(local.nonStreamingPreview.intervalMs ==
-               LocalAsrProvider::NonStreamingPreview::kMinIntervalMs,
+    Expect(parsed.preview.multiline, "multiline flag must persist");
+    Expect(parsed.preview.maxWidth == CoreConfig::Preview::kMaxMaxWidth,
+           "max_width above maximum must clamp");
+    Expect(parsed.preview.nonStreaming.enabled, "non_streaming enabled flag must persist");
+    Expect(parsed.preview.nonStreaming.intervalMs ==
+               CoreConfig::Preview::NonStreaming::kMinIntervalMs,
            "interval_ms below minimum must clamp");
-    Expect(local.nonStreamingPreview.windowSecs ==
-               LocalAsrProvider::NonStreamingPreview::kMaxWindowSecs,
+    Expect(parsed.preview.nonStreaming.windowSecs ==
+               CoreConfig::Preview::NonStreaming::kMaxWindowSecs,
            "window_secs above maximum must clamp");
 
     const std::string serialized = CoreConfigToJson(parsed);
-    Expect(serialized.find("non_streaming_preview") != std::string::npos,
+    Expect(serialized.find("\"preview\"") != std::string::npos,
            "Non-default preview settings must be written");
+    Expect(serialized.find("\"non_streaming\"") != std::string::npos,
+           "Non-default non_streaming settings must be written");
 
     CoreConfig round_tripped;
     Expect(CoreConfigFromJson(serialized, &round_tripped, &error),
            "Serialized preview JSON must round-trip");
-    const auto& rt_local = std::get<LocalAsrProvider>(round_tripped.asr.providers.front());
-    Expect(rt_local.nonStreamingPreview == local.nonStreamingPreview,
-           "Round-tripped preview config must match");
+    Expect(round_tripped.preview == parsed.preview, "Round-tripped preview config must match");
+  }
+
+  // Display-only changes still emit the full preview section with default non_streaming.
+  {
+    CoreConfig config;
+    config.preview.multiline = true;
+    const std::string serialized = CoreConfigToJson(config);
+    Expect(serialized.find("\"preview\"") != std::string::npos,
+           "Display preview settings must be written");
+    Expect(serialized.find("\"non_streaming\"") != std::string::npos,
+           "Default non_streaming block must stay present for CLI path updates");
   }
 }
 
@@ -479,7 +498,7 @@ int main() {
   TestCommandScene();
   TestInfrastructureAndPassthrough();
   TestSceneValidation();
-  TestLocalAsrNonStreamingPreviewConfig();
+  TestTopLevelPreviewConfig();
   TestSaveCoreConfigSafety();
 
   std::cout << "All test_core_config_view tests passed successfully!\n";

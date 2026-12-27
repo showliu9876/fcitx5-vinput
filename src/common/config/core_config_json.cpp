@@ -54,8 +54,14 @@ struct ClientSpecWire {
 
 struct NonStreamingPreviewWire {
   bool enabled{false};
-  int interval_ms{LocalAsrProvider::NonStreamingPreview::kDefaultIntervalMs};
-  int window_secs{LocalAsrProvider::NonStreamingPreview::kDefaultWindowSecs};
+  int interval_ms{CoreConfig::Preview::NonStreaming::kDefaultIntervalMs};
+  int window_secs{CoreConfig::Preview::NonStreaming::kDefaultWindowSecs};
+};
+
+struct PreviewWire {
+  bool multiline{false};
+  int max_width{CoreConfig::Preview::kDefaultMaxWidth};
+  std::optional<NonStreamingPreviewWire> non_streaming;
 };
 
 // A single wire shape covers both provider kinds. Member order is chosen so that
@@ -69,7 +75,6 @@ struct AsrProviderWire {
   std::optional<glz::json_t> args;
   std::optional<glz::json_t> env;
   std::optional<int> timeout_ms;
-  std::optional<NonStreamingPreviewWire> non_streaming_preview;
 };
 
 struct GlobalWire {
@@ -125,6 +130,7 @@ struct CoreConfigWire {
   std::optional<glz::json_t> version;
   std::optional<RegistryWire> registry;
   std::optional<GlobalWire> global;
+  std::optional<PreviewWire> preview;
   std::optional<AsrWire> asr;
   std::optional<LlmWire> llm;
   std::optional<ScenesWire> scenes;
@@ -178,11 +184,6 @@ void FromWire(const AsrProviderWire& wire, AsrProvider* provider) {
     local.model = wire.model.value_or(local.model);
     local.hotwordsFile = wire.hotwords_file.value_or(local.hotwordsFile);
     local.timeoutMs = wire.timeout_ms.value_or(local.timeoutMs);
-    if (wire.non_streaming_preview.has_value()) {
-      local.nonStreamingPreview.enabled = wire.non_streaming_preview->enabled;
-      local.nonStreamingPreview.intervalMs = wire.non_streaming_preview->interval_ms;
-      local.nonStreamingPreview.windowSecs = wire.non_streaming_preview->window_secs;
-    }
     *provider = std::move(local);
     return;
   }
@@ -280,6 +281,16 @@ void FromWire(const AsrWire& wire, CoreConfig::Asr* asr) {
   }
 }
 
+void FromWire(const PreviewWire& wire, CoreConfig::Preview* preview) {
+  preview->multiline = wire.multiline;
+  preview->maxWidth = wire.max_width;
+  if (wire.non_streaming.has_value()) {
+    preview->nonStreaming.enabled = wire.non_streaming->enabled;
+    preview->nonStreaming.intervalMs = wire.non_streaming->interval_ms;
+    preview->nonStreaming.windowSecs = wire.non_streaming->window_secs;
+  }
+}
+
 void FromWire(const ScenesWire& wire, CoreConfig::Scenes* scenes) {
   scenes->activeScene = wire.active_scene;
   if (wire.definitions.has_value()) {
@@ -358,13 +369,6 @@ AsrProviderWire ToWire(const AsrProvider& provider) {
     }
     if (local->timeoutMs > 0) {
       wire.timeout_ms = local->timeoutMs;
-    }
-    if (local->nonStreamingPreview != LocalAsrProvider::NonStreamingPreview{}) {
-      wire.non_streaming_preview = NonStreamingPreviewWire{
-          .enabled = local->nonStreamingPreview.enabled,
-          .interval_ms = local->nonStreamingPreview.intervalMs,
-          .window_secs = local->nonStreamingPreview.windowSecs,
-      };
     }
     return wire;
   }
@@ -488,11 +492,24 @@ ScenesWire ToWire(const CoreConfig::Scenes& scenes) {
   return wire;
 }
 
+PreviewWire ToWire(const CoreConfig::Preview& preview) {
+  PreviewWire wire;
+  wire.multiline = preview.multiline;
+  wire.max_width = preview.maxWidth;
+  wire.non_streaming = NonStreamingPreviewWire{
+      .enabled = preview.nonStreaming.enabled,
+      .interval_ms = preview.nonStreaming.intervalMs,
+      .window_secs = preview.nonStreaming.windowSecs,
+  };
+  return wire;
+}
+
 CoreConfigWire ToWire(const CoreConfig& config) {
   CoreConfigWire wire;
   wire.version = glz::json_t(config.version);
   wire.registry = ToWire(config.registry);
   wire.global = ToWire(config.global);
+  wire.preview = ToWire(config.preview);
   wire.asr = ToWire(config.asr);
   wire.llm = ToWire(config.llm);
   wire.scenes = ToWire(config.scenes);
@@ -540,12 +557,17 @@ template <> struct glz::meta<NonStreamingPreviewWire> {
                                        "window_secs", &T::window_secs);
 };
 
+template <> struct glz::meta<PreviewWire> {
+  using T = PreviewWire;
+  static constexpr auto value = object("multiline", &T::multiline, "max_width", &T::max_width,
+                                       "non_streaming", &T::non_streaming);
+};
+
 template <> struct glz::meta<AsrProviderWire> {
   using T = AsrProviderWire;
-  static constexpr auto value =
-      object("id", &T::id, "type", &T::type, "model", &T::model, "hotwords_file", &T::hotwords_file,
-             "command", &T::command, "args", &T::args, "env", &T::env, "timeout_ms", &T::timeout_ms,
-             "non_streaming_preview", &T::non_streaming_preview);
+  static constexpr auto value = object(
+      "id", &T::id, "type", &T::type, "model", &T::model, "hotwords_file", &T::hotwords_file,
+      "command", &T::command, "args", &T::args, "env", &T::env, "timeout_ms", &T::timeout_ms);
 };
 
 template <> struct glz::meta<GlobalWire> {
@@ -596,9 +618,10 @@ template <> struct glz::meta<ScenesWire> {
 
 template <> struct glz::meta<CoreConfigWire> {
   using T = CoreConfigWire;
-  static constexpr auto value = object(
-      "version", &T::version, "registry", &T::registry, "global", &T::global, "asr", &T::asr, "llm",
-      &T::llm, "scenes", &T::scenes, "triggers", &T::triggers, "receivers", &T::receivers);
+  static constexpr auto value =
+      object("version", &T::version, "registry", &T::registry, "global", &T::global, "preview",
+             &T::preview, "asr", &T::asr, "llm", &T::llm, "scenes", &T::scenes, "triggers",
+             &T::triggers, "receivers", &T::receivers);
 };
 
 std::string CoreConfigToJson(const CoreConfig& config) {
@@ -701,6 +724,7 @@ bool CoreConfigFromJson(std::string_view text, CoreConfig* config, std::string* 
   ParseVersion(root, &parsed.version);
   ParseSection<RegistryWire>(root, "registry", &parsed.registry);
   ParseSection<GlobalWire>(root, "global", &parsed.global);
+  ParseSection<PreviewWire>(root, "preview", &parsed.preview);
   ParseSection<LlmWire>(root, "llm", &parsed.llm);
   ParseSection<ScenesWire>(root, "scenes", &parsed.scenes);
   ParseSection<AsrWire>(root, "asr", &parsed.asr);
