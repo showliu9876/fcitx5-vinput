@@ -40,6 +40,8 @@ public:
 
 private:
   void executeDaemonAction(bool restart);
+  void reloadAudio();
+  void reloadPreview();
   QWidget* buildAudioSection();
   QWidget* buildPreviewSection();
   QWidget* buildDaemonSection();

@@ -19,9 +19,6 @@ public:
 
   void reload();
 
-signals:
-  void configChanged();
-
 private:
   void executeClientAction(bool start);
 

@@ -1014,7 +1014,6 @@ void ResourcePage::onUseModelClicked() {
     return;
   }
   refreshAll();
-  emit configChanged();
   RunReloadAsrBackendAsync(this, [this, model_title](bool ok, const std::string& err) {
     if (!ok) {
       QMessageBox::warning(this, tr("Warning"),
@@ -1064,7 +1063,6 @@ void ResourcePage::onRemoveModelClicked() {
     }
     textLog_->append(tr("Removed %1.").arg(model_title));
     refreshAll();
-    emit configChanged();
     if (reload_backend) {
       RunReloadAsrBackendAsync(this, [this](bool ok, const std::string& err) {
         if (!ok) {
@@ -1119,7 +1117,7 @@ void ResourcePage::onDownloadFinished(DownloadWorker* originating_worker) {
   updateAdapterButtons();
   updateTriggerButtons();
   updateReceiverButtons();
-  emit configChanged();
+  ConfigManager::Get().ReloadFromDisk();
 }
 
 void ResourcePage::onDownloadModelClicked() {
@@ -1334,7 +1332,6 @@ void ResourcePage::removeScriptItem(QTableWidget* table, vinput::script::Kind ki
   CleanupInstalledScript(kind, script_id);
   textLog_->append(removed_log.arg(title));
   refreshAll();
-  emit configChanged();
   post_remove_fn();
 }
 

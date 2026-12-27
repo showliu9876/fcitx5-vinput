@@ -18,8 +18,6 @@ class LlmPage : public QWidget {
 public:
   explicit LlmPage(QWidget* parent = nullptr);
 
-  void reload();
-
 private:
   // Shared tail of the add/edit/remove scene actions: persist through
   // MutateSceneConfig, then refresh the list and notify listeners.
@@ -53,10 +51,6 @@ private:
   QPushButton* btnSceneRemove_;
   QPushButton* btnSceneSetActive_;
 
-signals:
-  void configChanged();
-
-private slots:
   void refreshLlmList();
   void refreshAdapterList();
   void refreshSceneList();

@@ -96,10 +96,6 @@ private:
   uint64_t i18nWaitGeneration_ = 0;
   bool refreshWaitingForI18n_ = false;
 
-signals:
-  void configChanged();
-
-private slots:
   void refreshAll();
   void onUseModelClicked();
   void onRemoveModelClicked();

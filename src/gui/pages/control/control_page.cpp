@@ -202,6 +202,9 @@ ControlPage::ControlPage(QWidget* parent)
   connect(daemonRefreshTimer_, &QTimer::timeout, this, &ControlPage::refreshDaemonStatus);
   daemonRefreshTimer_->start(2000);
 
+  connect(&ConfigManager::Get(), &ConfigManager::audioChanged, this, &ControlPage::reloadAudio);
+  connect(&ConfigManager::Get(), &ConfigManager::previewChanged, this, &ControlPage::reloadPreview);
+
   QTimer::singleShot(0, this, &ControlPage::refreshDaemonStatus);
   QTimer::singleShot(0, this, &ControlPage::refreshDaemonAutoStart);
   QTimer::singleShot(0, this, &ControlPage::checkSandboxPermissions);
@@ -209,6 +212,11 @@ ControlPage::ControlPage(QWidget* parent)
 
 void ControlPage::reload() {
   refreshDaemonAutoStart();
+  reloadAudio();
+  reloadPreview();
+}
+
+void ControlPage::reloadAudio() {
   comboDevice_->clear();
   comboDevice_->addItem("default", "default");
 
@@ -222,15 +230,6 @@ void ControlPage::reload() {
   spinDuckVolume_->setValue(static_cast<int>(std::lround(config.global.duckOutputVolume * 100.0)));
   spinDuckVolume_->setEnabled(chkDuckOutput_->isChecked());
 
-  radioMultilinePreview_->setChecked(config.preview.multiline);
-  radioSingleLinePreview_->setChecked(!config.preview.multiline);
-  spinPreviewMaxWidth_->setValue(config.preview.maxWidth);
-  chkNonStreamingPreview_->setChecked(config.preview.nonStreaming.enabled);
-  spinPreviewIntervalMs_->setValue(config.preview.nonStreaming.intervalMs);
-  spinPreviewWindowSecs_->setValue(config.preview.nonStreaming.windowSecs);
-  spinPreviewIntervalMs_->setEnabled(chkNonStreamingPreview_->isChecked());
-  spinPreviewWindowSecs_->setEnabled(chkNonStreamingPreview_->isChecked());
-
   for (const auto& dev : devices) {
     const QString name = QString::fromStdString(dev.name);
     const QString desc = QString::fromStdString(dev.description);
@@ -243,6 +242,18 @@ void ControlPage::reload() {
   if (comboDevice_->currentIndex() <= 0) {
     comboDevice_->setCurrentIndex(0);
   }
+}
+
+void ControlPage::reloadPreview() {
+  const CoreConfig config = ConfigManager::Get().Load();
+  radioMultilinePreview_->setChecked(config.preview.multiline);
+  radioSingleLinePreview_->setChecked(!config.preview.multiline);
+  spinPreviewMaxWidth_->setValue(config.preview.maxWidth);
+  chkNonStreamingPreview_->setChecked(config.preview.nonStreaming.enabled);
+  spinPreviewIntervalMs_->setValue(config.preview.nonStreaming.intervalMs);
+  spinPreviewWindowSecs_->setValue(config.preview.nonStreaming.windowSecs);
+  spinPreviewIntervalMs_->setEnabled(chkNonStreamingPreview_->isChecked());
+  spinPreviewWindowSecs_->setEnabled(chkNonStreamingPreview_->isChecked());
 }
 
 QString ControlPage::currentDevice() const {

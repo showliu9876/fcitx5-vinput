@@ -183,6 +183,8 @@ ExtensionsPage::ExtensionsPage(QWidget* parent)
   connect(tableClients_, &QTableWidget::itemSelectionChanged, this,
           &ExtensionsPage::updateClientButtons);
   connect(&I18nCache::Get(), &I18nCache::mapUpdated, this, &ExtensionsPage::populateClientList);
+  connect(&ConfigManager::Get(), &ConfigManager::clientsChanged, this,
+          &ExtensionsPage::populateClientList);
 
   connect(statusRefreshTimer_, &QTimer::timeout, this, &ExtensionsPage::refreshClientStatuses);
   statusRefreshTimer_->start(2000);
@@ -358,8 +360,6 @@ void ExtensionsPage::onClientEdit() {
     QMessageBox::critical(this, tr("Error"), tr("Failed to save config."));
     return;
   }
-  populateClientList();
-  emit configChanged();
 }
 
 void ExtensionsPage::onClientAutoStartToggled(bool checked) {
@@ -390,7 +390,6 @@ void ExtensionsPage::onClientAutoStartToggled(bool checked) {
   if (auto* autostartItem = tableClients_->item(client->row, 3)) {
     autostartItem->setText(checked ? tr("Enabled") : tr("Disabled"));
   }
-  emit configChanged();
 }
 
 } // namespace vinput::gui

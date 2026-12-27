@@ -282,6 +282,10 @@
         <translation>保存热词文件失败。</translation>
     </message>
     <message>
+        <source>Cannot save hotwords file because it could not be read: %1</source>
+        <translation>无法保存热词文件，因为读取失败：%1</translation>
+    </message>
+    <message>
         <location filename="../src/gui/app/mainwindow.cpp" line="136"/>
         <source>Failed to save config.</source>
         <translation>保存配置失败。</translation>
@@ -754,6 +758,14 @@
         <location filename="../src/gui/pages/hotwords/hotword_page.cpp" line="81"/>
         <source>Text Files (*.txt);;All Files (*)</source>
         <translation>文本文件 (*.txt);;所有文件 (*)</translation>
+    </message>
+    <message>
+        <source>Error</source>
+        <translation>错误</translation>
+    </message>
+    <message>
+        <source>Failed to read hotwords file: %1</source>
+        <translation>读取热词文件失败：%1</translation>
     </message>
 </context>
 <context>

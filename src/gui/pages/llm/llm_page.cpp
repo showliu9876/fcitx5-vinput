@@ -459,16 +459,13 @@ LlmPage::LlmPage(QWidget* parent)
   connect(btnSceneRemove_, &QPushButton::clicked, this, &LlmPage::onSceneRemove);
   connect(btnSceneSetActive_, &QPushButton::clicked, this, &LlmPage::onSceneSetActive);
   connect(&I18nCache::Get(), &I18nCache::mapUpdated, this, &LlmPage::refreshAdapterList);
+  connect(&ConfigManager::Get(), &ConfigManager::llmChanged, this, &LlmPage::refreshLlmList);
+  connect(&ConfigManager::Get(), &ConfigManager::llmChanged, this, &LlmPage::refreshAdapterList);
+  connect(&ConfigManager::Get(), &ConfigManager::scenesChanged, this, &LlmPage::refreshSceneList);
 
   QTimer::singleShot(0, this, &LlmPage::refreshAdapterList);
   QTimer::singleShot(0, this, &LlmPage::refreshLlmList);
   QTimer::singleShot(0, this, &LlmPage::refreshSceneList);
-}
-
-void LlmPage::reload() {
-  refreshLlmList();
-  refreshAdapterList();
-  refreshSceneList();
 }
 
 void LlmPage::refreshLlmList() {
@@ -533,8 +530,6 @@ void LlmPage::onLlmAdd() {
     QMessageBox::warning(this, tr("Error"), tr("Failed to save config."));
     return;
   }
-  refreshLlmList();
-  configChanged();
 }
 
 void LlmPage::onLlmEdit() {
@@ -571,9 +566,6 @@ void LlmPage::onLlmEdit() {
       return;
     }
   }
-
-  refreshLlmList();
-  configChanged();
 }
 
 void LlmPage::onLlmRemove() {
@@ -609,9 +601,6 @@ void LlmPage::onLlmRemove() {
     }
   }
 
-  refreshLlmList();
-  refreshSceneList();
-  configChanged();
   if (cleared_scene_refs > 0) {
     QMessageBox::information(this, tr("Scenes Updated"),
                              tr("Removed provider '%1' and cleared it from %2 scene(s).")
@@ -713,9 +702,6 @@ void LlmPage::onAdapterEdit() {
     QMessageBox::critical(this, tr("Error"), tr("Failed to save config."));
     return;
   }
-
-  refreshAdapterList();
-  configChanged();
 }
 
 void LlmPage::onAdapterRemove() {
@@ -756,9 +742,6 @@ void LlmPage::onAdapterRemove() {
     QMessageBox::critical(this, tr("Error"), tr("Failed to save config."));
     return;
   }
-
-  refreshAdapterList();
-  configChanged();
 }
 
 void LlmPage::updateAdapterButtons() {
@@ -800,11 +783,7 @@ std::optional<LlmPage::SceneSelection> LlmPage::selectedScene() const {
 
 void LlmPage::applySceneMutation(
     const std::function<bool(vinput::scene::Config*, std::string*)>& mutate) {
-  if (!MutateSceneConfig(this, mutate)) {
-    return;
-  }
-  refreshSceneList();
-  configChanged();
+  (void)MutateSceneConfig(this, mutate);
 }
 
 void LlmPage::onSceneAdd() {
