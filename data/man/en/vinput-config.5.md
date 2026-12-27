@@ -9,14 +9,11 @@ footer: fcitx5-vinput
 vinput-config - Configuration format and options for fcitx5-vinput
 
 # DESCRIPTION
-**fcitx5-vinput** uses two configuration files:
-
-1. *~/.config/vinput/config.json* — Core configuration for audio capture, ASR engines, LLM providers, and postprocessing scenes.
-2. *~/.config/fcitx5/conf/vinput.conf* — Fcitx5 addon configuration for keybindings and UI settings.
+**fcitx5-vinput** stores its configuration in *~/.config/vinput/config.json*, covering audio capture, ASR engines, LLM providers, postprocessing scenes, live preview, and unified hotkeys shared across Fcitx5, Fcitx4, and IBus.
 
 # CONFIG.JSON STRUCTURE
 
-The core configuration file is JSON-formatted with four top-level sections: **global**, **asr**, **llm**, and **scenes**.
+The core configuration file is JSON-formatted with top-level sections including **global**, **asr**, **llm**, **scenes**, **preview**, and **hotkeys**.
 
 ## GLOBAL SECTION
 Controls runtime audio environment and capture settings.
@@ -133,38 +130,44 @@ Defines prompt templates and candidate counts for text rewriting.
 **raw_prev** (*boolean*, default `true`)
 :   Whether to preview the raw transcript in the floating panel during postprocessing and allow pressing Enter to use it immediately. When disabled (`false`), postprocessing remains as a compact single line without expanding the lower transcript box, eliminating visual flicker for fast local adapters.
 
-# VINPUT.CONF STRUCTURE (FCITX5 ADDON)
+# HOTKEYS SECTION
 
-The Fcitx5 addon configuration file is stored in INI format at *~/.config/fcitx5/conf/vinput.conf*.
+All frontends (Fcitx5, Fcitx4, and IBus) read keybindings and trigger mode from the top-level **hotkeys** object in *~/.config/vinput/config.json*, using canonical X11/XKB keysym names with optional `Control+`, `Alt+`, `Shift+`, and `Super+` modifiers.
 
-```ini
-[Trigger]
-TriggerMode=Both
-TriggerKey=Alt_R
-CommandKeys=Control_R
-MenuKey=Shift_R
-PagePrevKeys=Page_Up,KP_Page_Up
-PageNextKeys=Page_Down,KP_Page_Down
+```json
+"hotkeys": {
+  "trigger_mode": "both",
+  "trigger_keys": ["Alt_R"],
+  "command_keys": ["Control_R"],
+  "menu_keys": ["Shift_R"],
+  "page_prev_keys": ["Page_Up", "KP_Page_Up"],
+  "page_next_keys": ["Page_Down", "KP_Page_Down"]
+}
 ```
 
-**TriggerMode** (*enum: Tap, Hold, Both*)
-:   Trigger activation mode. `Tap` toggles recording; `Hold` records while key is pressed; `Both` enables tap-to-toggle and hold-to-talk.
+**trigger_mode** (*enum: "tap", "hold", "both"*)
+:   Trigger activation mode. `"tap"` toggles recording; `"hold"` records while key is pressed; `"both"` enables tap-to-toggle and hold-to-talk (default: `"both"`).
 
-**TriggerKey** (*key list*)
-:   Keys used to trigger voice recording (default: Right Alt).
+**trigger_keys** (*string array*)
+:   Keys used to trigger voice recording (default: `["Alt_R"]`).
 
-**CommandKeys** (*key list*)
-:   Keys used to record a voice command on selected text (default: Right Control).
+**command_keys** (*string array*)
+:   Keys used to record a voice command on selected text (default: `["Control_R"]`).
 
-**MenuKey** (*key list*)
-:   Keys used to open the unified command palette (default: Right Shift). This replaces the old `SceneMenuKey`; `AsrMenuKey` was removed.
+**menu_keys** (*string array*)
+:   Keys used to open the unified command palette (default: `["Shift_R"]`).
+
+**page_prev_keys** (*string array*)
+:   Keys for paging backward in the command palette and candidate menus (default: `["Page_Up", "KP_Page_Up"]`).
+
+**page_next_keys** (*string array*)
+:   Keys for paging forward in the command palette and candidate menus (default: `["Page_Down", "KP_Page_Down"]`).
+
+Legacy per-frontend INI files (*vinput.conf*, *fcitx-vinput.config*, *ibus.conf*) are no longer read for hotkeys. Use **vinput-gui** (**General → Hotkeys**) to edit and capture bindings graphically; Fcitx5's addon settings button and IBus's engine setup button both launch **vinput-gui**.
 
 # FILES
 *~/.config/vinput/config.json*
 :   User core configuration file.
-
-*~/.config/fcitx5/conf/vinput.conf*
-:   User Fcitx5 addon configuration file.
 
 *~/.var/app/org.fcitx.Fcitx5/config/vinput/config.json*
 :   Configuration path when running inside Flatpak.

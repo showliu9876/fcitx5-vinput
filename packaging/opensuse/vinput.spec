@@ -47,6 +47,7 @@ BuildRequires:  libarchive-devel
 BuildRequires:  libopenblas_pthreads-devel
 BuildRequires:  libpulse-devel
 BuildRequires:  systemd-devel
+BuildRequires:  libxkbcommon-devel
 BuildRequires:  lapack-devel
 BuildRequires:  openblas-common-devel
 

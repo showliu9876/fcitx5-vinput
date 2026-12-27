@@ -6,10 +6,6 @@ set(VINPUT_FCITX4_ADDON_CONF_DIR
     "${CMAKE_INSTALL_DATAROOTDIR}/fcitx/addon"
     CACHE PATH "Install directory for the Fcitx4 addon descriptor"
 )
-set(VINPUT_FCITX4_CONFIGDESC_DIR
-    "${CMAKE_INSTALL_DATAROOTDIR}/fcitx/configdesc"
-    CACHE PATH "Install directory for the Fcitx4 config description"
-)
 
 add_library(
   fcitx4-vinput MODULE config/fcitx4_config.cpp core/vinput_module.cpp dbus/dbus_client.cpp
@@ -30,10 +26,5 @@ install(
 install(
   FILES ${CMAKE_CURRENT_SOURCE_DIR}/fcitx-vinput.conf
   DESTINATION "${VINPUT_FCITX4_ADDON_CONF_DIR}"
-  COMPONENT fcitx4
-)
-install(
-  FILES ${CMAKE_CURRENT_SOURCE_DIR}/fcitx-vinput.desc
-  DESTINATION "${VINPUT_FCITX4_CONFIGDESC_DIR}"
   COMPONENT fcitx4
 )

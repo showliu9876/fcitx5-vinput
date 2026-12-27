@@ -2,7 +2,6 @@
 
 #include <chrono>
 #include <cstdint>
-#include <filesystem>
 #include <glib-object.h>
 #include <glib.h>
 #include <ibus.h>
@@ -35,9 +34,7 @@ struct LookupTableDeleter {
 
 struct EngineState {
   std::unique_ptr<DbusClient> dbus_client;
-  IbusConfig config = MakeDefaultIbusConfig();
-  std::filesystem::file_time_type config_mtime{};
-  bool config_loaded = false;
+  IbusConfig config{};
   std::unique_ptr<IBusLookupTable, LookupTableDeleter> lookup_table;
   vinput::frontend::PaletteSession palette;
   std::vector<vinput::result::Candidate> result_candidates;

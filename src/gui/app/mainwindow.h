@@ -49,6 +49,7 @@ public:
 
 private:
   void onSaveClicked();
+  bool saveHotkeys(CoreConfig* config);
 #if VINPUT_ENABLE_LOCAL_ASR
   bool saveHotwords(CoreConfig* config);
 #endif

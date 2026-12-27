@@ -446,6 +446,66 @@ void TestTopLevelPreviewConfig() {
   }
 }
 
+void TestTopLevelHotkeysConfig() {
+  // Missing hotkeys section yields defaults and still emits the full block on save.
+  {
+    CoreConfig parsed;
+    std::string error;
+    Expect(CoreConfigFromJson(R"({"version":">=3.0.0"})", &parsed, &error),
+           "Config without hotkeys must parse");
+    Expect(parsed.hotkeys.triggerMode == "both", "Default triggerMode must be both");
+    Expect(parsed.hotkeys.triggerKeys == std::vector<std::string>{"Alt_R"},
+           "Default triggerKeys mismatch");
+    Expect(parsed.hotkeys.commandKeys == std::vector<std::string>{"Control_R"},
+           "Default commandKeys mismatch");
+    Expect(parsed.hotkeys.menuKeys == std::vector<std::string>{"Shift_R"},
+           "Default menuKeys mismatch");
+    Expect(parsed.hotkeys.pagePrevKeys == (std::vector<std::string>{"Page_Up", "KP_Page_Up"}),
+           "Default pagePrevKeys mismatch");
+    Expect(parsed.hotkeys.pageNextKeys == (std::vector<std::string>{"Page_Down", "KP_Page_Down"}),
+           "Default pageNextKeys mismatch");
+
+    const std::string serialized = CoreConfigToJson(parsed);
+    Expect(serialized.find("\"hotkeys\"") != std::string::npos,
+           "Default hotkeys block must be emitted for CLI path updates");
+    Expect(serialized.find("\"trigger_mode\"") != std::string::npos,
+           "Default trigger_mode must be emitted");
+  }
+
+  // Partial hotkeys preserve untouched defaults; normalize lowercases mode and trims blanks.
+  {
+    const std::string json = R"({
+  "version": ">=3.0.0",
+  "hotkeys": {
+    "trigger_mode": "TAP",
+    "trigger_keys": [" Menu ", ""]
+  }
+})";
+    CoreConfig parsed;
+    std::string error;
+    Expect(CoreConfigFromJson(json, &parsed, &error), "Partial hotkeys JSON must parse");
+    NormalizeCoreConfig(&parsed);
+    Expect(parsed.hotkeys.triggerMode == "tap", "trigger_mode must normalize to lowercase");
+    Expect(parsed.hotkeys.triggerKeys == std::vector<std::string>{"Menu"},
+           "trigger_keys must trim whitespace and drop empty entries");
+    Expect(parsed.hotkeys.commandKeys == std::vector<std::string>{"Control_R"},
+           "Unmentioned command_keys must keep default");
+
+    CoreConfig round_tripped;
+    Expect(CoreConfigFromJson(CoreConfigToJson(parsed), &round_tripped, &error),
+           "Serialized hotkeys JSON must round-trip");
+    Expect(round_tripped.hotkeys == parsed.hotkeys, "Round-tripped hotkeys config must match");
+  }
+
+  // Invalid trigger_mode falls back to "both".
+  {
+    CoreConfig cfg;
+    cfg.hotkeys.triggerMode = "bogus";
+    NormalizeCoreConfig(&cfg);
+    Expect(cfg.hotkeys.triggerMode == "both", "Invalid trigger_mode must fall back to both");
+  }
+}
+
 void TestSaveCoreConfigSafety() {
   const vinput::test::ScopedXdgConfigDir xdg("vinput_cfg_safety");
   const auto config_path = vinput::path::CoreConfigPath();
@@ -499,6 +559,7 @@ int main() {
   TestInfrastructureAndPassthrough();
   TestSceneValidation();
   TestTopLevelPreviewConfig();
+  TestTopLevelHotkeysConfig();
   TestSaveCoreConfigSafety();
 
   std::cout << "All test_core_config_view tests passed successfully!\n";

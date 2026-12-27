@@ -6,7 +6,7 @@ arch=('x86_64')
 url='@VINPUT_PKGURL@'
 license=('GPL-3.0-only')
 options=(!debug !lto)
-makedepends=('clang' 'cmake' 'curl' 'fcitx5' 'ibus' 'libarchive' 'libpulse' 'mold' 'ninja' 'pkgconf' 'qt6-base' 'qt6-tools' 'systemd')
+makedepends=('clang' 'cmake' 'curl' 'fcitx5' 'ibus' 'libarchive' 'libpulse' 'libxkbcommon' 'mold' 'ninja' 'pkgconf' 'qt6-base' 'qt6-tools' 'systemd')
 source=('@VINPUT_SOURCE_ARCHIVE@')
 sha256sums=('@VINPUT_SOURCE_SHA256@')
 
@@ -42,7 +42,7 @@ build() {
 
 package_fcitx5-vinput() {
     pkgdesc='Offline and cloud voice input for Fcitx5 with optional OpenAI-compatible postprocess'
-    depends=('curl' 'fcitx5' 'libarchive' 'libpulse' 'qt6-base' 'systemd-libs')
+    depends=('curl' 'fcitx5' 'libarchive' 'libpulse' 'libxkbcommon' 'qt6-base' 'systemd-libs')
     conflicts=('fcitx5-vinput-lite' 'ibus-vinput' 'ibus-vinput-lite' 'fcitx4-vinput' 'fcitx4-vinput-lite')
     optdepends=(
         'pipewire-pulse: PulseAudio compatibility layer for PipeWire desktops'
@@ -56,7 +56,7 @@ package_fcitx5-vinput() {
 
 package_ibus-vinput() {
     pkgdesc='Offline and cloud voice input for IBus with optional OpenAI-compatible postprocess'
-    depends=('curl' 'ibus' 'libarchive' 'libpulse' 'qt6-base' 'systemd-libs')
+    depends=('curl' 'ibus' 'libarchive' 'libpulse' 'libxkbcommon' 'qt6-base' 'systemd-libs')
     conflicts=('fcitx5-vinput' 'fcitx5-vinput-lite' 'ibus-vinput-lite' 'fcitx4-vinput' 'fcitx4-vinput-lite')
     optdepends=(
         'pipewire-pulse: PulseAudio compatibility layer for PipeWire desktops'

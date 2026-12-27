@@ -227,7 +227,7 @@ systemctl --user enable --now vinput-daemon.service
 fcitx5 -r
 ```
 
-Fcitx5 会自动加载 `Vinput` 附加组件，所有快捷键均可在 **Fcitx5 配置 → 附加组件 → Vinput** 中自定义。
+Fcitx5 会自动加载 `Vinput` 附加组件，点击附加组件设置按钮即可打开 `vinput-gui`。
 
 ### IBus（`ibus-vinput`）
 
@@ -246,6 +246,8 @@ fcitx -r
 Fcitx4 会自动加载全局模块 `fcitx-vinput`，在任意 Fcitx4 输入法状态下均可直接按热键触发语音输入，无需切换输入法。
 
 ## 按键说明
+
+所有前端（Fcitx5、Fcitx4 与 IBus）共享 `~/.config/vinput/config.json` 中的顶层 `hotkeys` 配置，可在 `vinput-gui`（**常规 → 快捷键**）中统一修改和录制。
 
 | 按键 | 默认 | 功能 |
 |------|------|------|

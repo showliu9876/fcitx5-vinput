@@ -6,14 +6,14 @@ arch=('x86_64')
 url='@VINPUT_PKGURL@'
 license=('GPL-3.0-only')
 options=(!debug !lto)
-depends=('curl' 'fcitx' 'libarchive' 'libpulse' 'qt6-base' 'systemd-libs')
+depends=('curl' 'fcitx' 'libarchive' 'libpulse' 'libxkbcommon' 'qt6-base' 'systemd-libs')
 conflicts=('fcitx4-vinput-lite' 'fcitx5-vinput' 'fcitx5-vinput-lite' 'ibus-vinput' 'ibus-vinput-lite')
 optdepends=(
     'pipewire-pulse: PulseAudio compatibility layer for PipeWire desktops'
     'pulseaudio: standalone PulseAudio sound server'
     'opus: audio compression for cloud ASR providers'
 )
-makedepends=('clang' 'cmake' 'curl' 'fcitx' 'mold' 'ninja' 'pkgconf' 'qt6-tools' 'systemd')
+makedepends=('clang' 'cmake' 'curl' 'fcitx' 'libxkbcommon' 'mold' 'ninja' 'pkgconf' 'qt6-tools' 'systemd')
 source=('@VINPUT_SOURCE_ARCHIVE@')
 sha256sums=('@VINPUT_SOURCE_SHA256@')
 

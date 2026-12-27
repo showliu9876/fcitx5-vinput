@@ -1069,72 +1069,6 @@ msgstr "切换录音开始/停止"
 msgid "Failed to save config."
 msgstr "保存配置失败。"
 
-#: src/common/config/vinput_config.cpp:34
-msgid "Trigger Key"
-msgstr "触发键"
-
-#: src/common/config/vinput_config.cpp:41
-#, c-format
-msgid ""
-"Press and hold this key to record. Release it to start recognition. Supports "
-"regular keys, modifier keys, and modified key combinations. You can "
-"configure multiple trigger keys. The config is stored at %s."
-msgstr ""
-"按住该键开始录音，松开后开始识别。支持普通按键、修饰键以及带修饰键的组合键。"
-"可配置多个触发键。配置保存在 %s。"
-
-#: src/common/config/vinput_config.cpp:49
-msgid "Command Keys"
-msgstr "命令键"
-
-#: src/common/config/vinput_config.cpp:53
-msgid ""
-"Press and hold this key to record a voice command to operate on the selected "
-"text. If there is no active selection, vinput falls back to the current "
-"primary-selection clipboard text. Default is Right Control."
-msgstr ""
-"按住该键录制语音指令，将对当前选中的文本进行处理。如果没有选中文本，vinput 将"
-"使用当前主选区剪贴板内容。默认是右 Ctrl。"
-
-#: src/common/config/vinput_config.cpp:60
-msgid "Command Palette Keys"
-msgstr "命令面板快捷键"
-
-#: src/common/config/vinput_config.cpp:64
-msgid ""
-"Configure one or more keys to open the unified command palette (/model, /"
-"asr, /scene, /proc). The default is Right Shift."
-msgstr ""
-"配置打开统一命令面板（/model、/asr、/scene、/proc）的一个或多个快捷键。默认是"
-"右 Shift。"
-
-#: src/common/config/vinput_config.cpp:69
-msgid "Previous Page Keys"
-msgstr "上一页键"
-
-#: src/common/config/vinput_config.cpp:73
-msgid ""
-"Keys for paging to the previous page in the postprocess menu and the "
-"postprocess candidate menu. Defaults to Page Up and keypad Page Up."
-msgstr ""
-"用于后处理选单和后处理候选菜单翻到上一页。默认是 Page Up 和小键盘 Page Up。"
-
-#: src/common/config/vinput_config.cpp:79
-msgid "Next Page Keys"
-msgstr "下一页键"
-
-#: src/common/config/vinput_config.cpp:83
-msgid ""
-"Keys for paging to the next page in the postprocess menu and the postprocess "
-"candidate menu. Defaults to Page Down and keypad Page Down."
-msgstr ""
-"用于后处理选单和后处理候选菜单翻到下一页。默认是 Page Down 和小键盘 Page "
-"Down。"
-
-#: src/common/config/vinput_config.cpp:89
-msgid "Trigger Mode"
-msgstr "触发模式"
-
 #: src/common/config/vinput_config.cpp:121
 msgid "Open Vinput Settings"
 msgstr "打开 Vinput 设置"
@@ -1143,18 +1077,6 @@ msgstr "打开 Vinput 设置"
 #: src/common/scene/postprocess_scene.cpp:39
 msgid "Raw"
 msgstr "原始"
-
-#: src/common/config/vinput_config.h:12
-msgid "Tap"
-msgstr "短按"
-
-#: src/common/config/vinput_config.h:12
-msgid "Hold"
-msgstr "长按"
-
-#: src/common/config/vinput_config.h:12
-msgid "Both"
-msgstr "均可"
 
 #: src/fcitx5/dbus/vinput_dbus.cpp:33
 msgid "... Starting ..."

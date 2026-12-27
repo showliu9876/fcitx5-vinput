@@ -203,7 +203,7 @@ vinput - fcitx5-vinput 命令行控制与管理工具
 :   写入指定 JSON Pointer 路径的配置值。
 
 **config edit** *TARGET*
-:   在 `$EDITOR` 中打开配置文件。*TARGET* 必须为 **core**（*~/.config/vinput/config.json*）或 **fcitx**（*~/.config/fcitx5/conf/vinput.conf*）。
+:   在 `$EDITOR` 中打开配置文件。*TARGET* 必须为 **core**（*~/.config/vinput/config.json*）或 **fcitx**（旧版 *~/.config/fcitx5/conf/vinput.conf*）。
 
 **config migrate** [**-n**, **--dry-run**]
 :   将旧版配置文件平滑迁移至当前最新格式（自动备份原配置文件至 `backups/`）。传入 **-n** 可预览将要进行的改动而不写入文件。
@@ -245,10 +245,10 @@ vinput - fcitx5-vinput 命令行控制与管理工具
 
 # 文件
 *~/.config/vinput/config.json*
-:   核心守护进程、ASR、LLM 与场景配置文件。
+:   核心守护进程、ASR、LLM、场景、实时预览与统一快捷键配置文件。
 
 *~/.config/fcitx5/conf/vinput.conf*
-:   Fcitx5 输入法插件配置文件（按键快捷键、候选词数量、界面设置等）。
+:   旧版 Fcitx5 输入法插件配置路径（不再用于读取快捷键）。
 
 *~/.local/share/vinput/models/*
 :   已安装的离线 sherpa-onnx 模型存放目录。

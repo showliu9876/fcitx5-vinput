@@ -33,6 +33,7 @@ public:
 signals:
   void audioChanged();
   void previewChanged();
+  void hotkeysChanged();
   void vadChanged();
   void hotwordsChanged();
   void asrChanged();
@@ -47,6 +48,7 @@ private:
   struct SectionDiff {
     bool audio = false;
     bool preview = false;
+    bool hotkeys = false;
     bool vad = false;
     bool hotwords = false;
     bool asr = false;
@@ -55,7 +57,7 @@ private:
     bool clients = false;
 
     [[nodiscard]] bool any() const noexcept {
-      return audio || preview || vad || hotwords || asr || llm || scenes || clients;
+      return audio || preview || hotkeys || vad || hotwords || asr || llm || scenes || clients;
     }
   };
 

@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cctype>
 #include <iostream>
 #include <iterator>
 #include <set>
@@ -253,6 +254,36 @@ void NormalizePreviewSection(CoreConfig::Preview* preview) {
                                                 CoreConfig::Preview::NonStreaming::kMaxWindowSecs);
 }
 
+void NormalizeKeyList(std::vector<std::string>* keys) {
+  std::vector<std::string> normalized;
+  normalized.reserve(keys->size());
+  for (auto& key : *keys) {
+    const auto first = key.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) {
+      continue;
+    }
+    const auto last = key.find_last_not_of(" \t\r\n");
+    normalized.push_back(key.substr(first, last - first + 1));
+  }
+  *keys = std::move(normalized);
+}
+
+void NormalizeHotkeysSection(CoreConfig::Hotkeys* hotkeys) {
+  std::string lower = hotkeys->triggerMode;
+  std::ranges::transform(lower, lower.begin(),
+                         [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+  if (lower == "tap" || lower == "hold" || lower == "both") {
+    hotkeys->triggerMode = std::move(lower);
+  } else {
+    hotkeys->triggerMode = "both";
+  }
+  NormalizeKeyList(&hotkeys->triggerKeys);
+  NormalizeKeyList(&hotkeys->commandKeys);
+  NormalizeKeyList(&hotkeys->menuKeys);
+  NormalizeKeyList(&hotkeys->pagePrevKeys);
+  NormalizeKeyList(&hotkeys->pageNextKeys);
+}
+
 void NormalizeScenesSection(CoreConfig::Scenes* scenes) {
   NormalizeSceneDefinitions(&scenes->definitions);
   if (!scenes->activeScene.empty() &&
@@ -271,6 +302,7 @@ void NormalizeCoreConfig(CoreConfig* config) {
 
   ClampAudioKnobs(config);
   NormalizePreviewSection(&config->preview);
+  NormalizeHotkeysSection(&config->hotkeys);
   NormalizeRegistrySection(&config->registry);
   NormalizeLlmProviders(&config->llm.providers);
   NormalizeLlmAdapters(&config->llm.adapters);

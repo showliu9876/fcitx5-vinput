@@ -11,8 +11,13 @@
 #include <QTimer>
 #include <QWidget>
 #include <cstdint>
+#include <string>
+
+#include "common/config/core_config_types.h"
 
 namespace vinput::gui {
+
+class HotkeyEdit;
 
 class ControlPage : public QWidget {
   Q_OBJECT
@@ -38,12 +43,19 @@ public:
   [[nodiscard]] int previewIntervalMs() const;
   [[nodiscard]] int previewWindowSecs() const;
 
+  // Current hotkey values for saving.
+  [[nodiscard]] std::string triggerMode() const;
+  [[nodiscard]] bool parseHotkeys(CoreConfig::Hotkeys* out, std::string* bad_token,
+                                  QString* bad_label) const;
+
 private:
   void executeDaemonAction(bool restart);
   void reloadAudio();
   void reloadPreview();
+  void reloadHotkeys();
   QWidget* buildAudioSection();
   QWidget* buildPreviewSection();
+  QWidget* buildHotkeysSection();
   QWidget* buildDaemonSection();
 
   QComboBox* comboDevice_;
@@ -57,6 +69,14 @@ private:
   QCheckBox* chkNonStreamingPreview_{nullptr};
   QSpinBox* spinPreviewIntervalMs_{nullptr};
   QSpinBox* spinPreviewWindowSecs_{nullptr};
+  QRadioButton* radioTriggerTap_{nullptr};
+  QRadioButton* radioTriggerHold_{nullptr};
+  QRadioButton* radioTriggerBoth_{nullptr};
+  HotkeyEdit* editTriggerKeys_{nullptr};
+  HotkeyEdit* editCommandKeys_{nullptr};
+  HotkeyEdit* editMenuKeys_{nullptr};
+  HotkeyEdit* editPagePrevKeys_{nullptr};
+  HotkeyEdit* editPageNextKeys_{nullptr};
 
   QLabel* lblDaemonStatus_{nullptr};
   QCheckBox* chkDaemonAutoStart_{nullptr};

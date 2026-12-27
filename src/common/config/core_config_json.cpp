@@ -64,6 +64,15 @@ struct PreviewWire {
   std::optional<NonStreamingPreviewWire> non_streaming;
 };
 
+struct HotkeysWire {
+  std::optional<std::string> trigger_mode;
+  std::optional<std::vector<std::string>> trigger_keys;
+  std::optional<std::vector<std::string>> command_keys;
+  std::optional<std::vector<std::string>> menu_keys;
+  std::optional<std::vector<std::string>> page_prev_keys;
+  std::optional<std::vector<std::string>> page_next_keys;
+};
+
 // A single wire shape covers both provider kinds. Member order is chosen so that
 // each kind keeps its historical key order once absent members are omitted.
 struct AsrProviderWire {
@@ -131,6 +140,7 @@ struct CoreConfigWire {
   std::optional<RegistryWire> registry;
   std::optional<GlobalWire> global;
   std::optional<PreviewWire> preview;
+  std::optional<HotkeysWire> hotkeys;
   std::optional<AsrWire> asr;
   std::optional<LlmWire> llm;
   std::optional<ScenesWire> scenes;
@@ -288,6 +298,27 @@ void FromWire(const PreviewWire& wire, CoreConfig::Preview* preview) {
     preview->nonStreaming.enabled = wire.non_streaming->enabled;
     preview->nonStreaming.intervalMs = wire.non_streaming->interval_ms;
     preview->nonStreaming.windowSecs = wire.non_streaming->window_secs;
+  }
+}
+
+void FromWire(const HotkeysWire& wire, CoreConfig::Hotkeys* hotkeys) {
+  if (wire.trigger_mode.has_value()) {
+    hotkeys->triggerMode = *wire.trigger_mode;
+  }
+  if (wire.trigger_keys.has_value()) {
+    hotkeys->triggerKeys = *wire.trigger_keys;
+  }
+  if (wire.command_keys.has_value()) {
+    hotkeys->commandKeys = *wire.command_keys;
+  }
+  if (wire.menu_keys.has_value()) {
+    hotkeys->menuKeys = *wire.menu_keys;
+  }
+  if (wire.page_prev_keys.has_value()) {
+    hotkeys->pagePrevKeys = *wire.page_prev_keys;
+  }
+  if (wire.page_next_keys.has_value()) {
+    hotkeys->pageNextKeys = *wire.page_next_keys;
   }
 }
 
@@ -504,12 +535,24 @@ PreviewWire ToWire(const CoreConfig::Preview& preview) {
   return wire;
 }
 
+HotkeysWire ToWire(const CoreConfig::Hotkeys& hotkeys) {
+  HotkeysWire wire;
+  wire.trigger_mode = hotkeys.triggerMode;
+  wire.trigger_keys = hotkeys.triggerKeys;
+  wire.command_keys = hotkeys.commandKeys;
+  wire.menu_keys = hotkeys.menuKeys;
+  wire.page_prev_keys = hotkeys.pagePrevKeys;
+  wire.page_next_keys = hotkeys.pageNextKeys;
+  return wire;
+}
+
 CoreConfigWire ToWire(const CoreConfig& config) {
   CoreConfigWire wire;
   wire.version = glz::json_t(config.version);
   wire.registry = ToWire(config.registry);
   wire.global = ToWire(config.global);
   wire.preview = ToWire(config.preview);
+  wire.hotkeys = ToWire(config.hotkeys);
   wire.asr = ToWire(config.asr);
   wire.llm = ToWire(config.llm);
   wire.scenes = ToWire(config.scenes);
@@ -561,6 +604,14 @@ template <> struct glz::meta<PreviewWire> {
   using T = PreviewWire;
   static constexpr auto value = object("multiline", &T::multiline, "max_width", &T::max_width,
                                        "non_streaming", &T::non_streaming);
+};
+
+template <> struct glz::meta<HotkeysWire> {
+  using T = HotkeysWire;
+  static constexpr auto value =
+      object("trigger_mode", &T::trigger_mode, "trigger_keys", &T::trigger_keys, "command_keys",
+             &T::command_keys, "menu_keys", &T::menu_keys, "page_prev_keys", &T::page_prev_keys,
+             "page_next_keys", &T::page_next_keys);
 };
 
 template <> struct glz::meta<AsrProviderWire> {
@@ -620,8 +671,8 @@ template <> struct glz::meta<CoreConfigWire> {
   using T = CoreConfigWire;
   static constexpr auto value =
       object("version", &T::version, "registry", &T::registry, "global", &T::global, "preview",
-             &T::preview, "asr", &T::asr, "llm", &T::llm, "scenes", &T::scenes, "triggers",
-             &T::triggers, "receivers", &T::receivers);
+             &T::preview, "hotkeys", &T::hotkeys, "asr", &T::asr, "llm", &T::llm, "scenes",
+             &T::scenes, "triggers", &T::triggers, "receivers", &T::receivers);
 };
 
 std::string CoreConfigToJson(const CoreConfig& config) {
@@ -725,6 +776,7 @@ bool CoreConfigFromJson(std::string_view text, CoreConfig* config, std::string* 
   ParseSection<RegistryWire>(root, "registry", &parsed.registry);
   ParseSection<GlobalWire>(root, "global", &parsed.global);
   ParseSection<PreviewWire>(root, "preview", &parsed.preview);
+  ParseSection<HotkeysWire>(root, "hotkeys", &parsed.hotkeys);
   ParseSection<LlmWire>(root, "llm", &parsed.llm);
   ParseSection<ScenesWire>(root, "scenes", &parsed.scenes);
   ParseSection<AsrWire>(root, "asr", &parsed.asr);

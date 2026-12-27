@@ -20,7 +20,9 @@
 #include <glaze/json/json_t.hpp>
 #include <glaze/json/read.hpp>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -97,6 +99,20 @@ MainWindow::MainWindow(QWidget* parent)
 
 MainWindow::~MainWindow() = default;
 
+bool MainWindow::saveHotkeys(CoreConfig* config) {
+  CoreConfig::Hotkeys hotkeys;
+  std::string bad_token;
+  QString bad_label;
+  if (!controlPage_->parseHotkeys(&hotkeys, &bad_token, &bad_label)) {
+    QMessageBox::critical(
+        this, tr("Error"),
+        tr("Invalid hotkey '%1' in %2.").arg(QString::fromStdString(bad_token), bad_label));
+    return false;
+  }
+  config->hotkeys = std::move(hotkeys);
+  return true;
+}
+
 #if VINPUT_ENABLE_LOCAL_ASR
 bool MainWindow::saveHotwords(CoreConfig* config) {
   const QString hotwordsFile = recognitionPage_->hotwordsFilePath();
@@ -149,6 +165,10 @@ void MainWindow::onSaveClicked() {
   config.preview.nonStreaming.enabled = controlPage_->nonStreamingPreviewEnabled();
   config.preview.nonStreaming.intervalMs = controlPage_->previewIntervalMs();
   config.preview.nonStreaming.windowSecs = controlPage_->previewWindowSecs();
+
+  if (!saveHotkeys(&config)) {
+    return;
+  }
 
 #if VINPUT_ENABLE_LOCAL_ASR
   if (!saveHotwords(&config)) {

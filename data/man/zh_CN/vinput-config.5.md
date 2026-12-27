@@ -9,14 +9,11 @@ footer: fcitx5-vinput
 vinput-config - fcitx5-vinput 配置文件格式与选项说明
 
 # 描述
-**fcitx5-vinput** 使用两份主要的配置文件：
-
-1. *~/.config/vinput/config.json* — 核心配置，涵盖音频采集、ASR 引擎、LLM 服务商及后处理场景。
-2. *~/.config/fcitx5/conf/vinput.conf* — Fcitx5 插件配置，涵盖快捷键及界面显示设置。
+**fcitx5-vinput** 使用 *~/.config/vinput/config.json* 统一保存配置，涵盖音频采集、ASR 引擎、LLM 服务商、后处理场景、实时预览，以及在 Fcitx5、Fcitx4 与 IBus 间共享的快捷键设置。
 
 # CONFIG.JSON 结构
 
-核心配置文件采用 JSON 格式，主要包含四个顶级字段：**global**、**asr**、**llm** 与 **scenes**。
+核心配置文件采用 JSON 格式，包含 **global**、**asr**、**llm**、**scenes**、**preview** 与 **hotkeys** 等顶级字段。
 
 ## GLOBAL 全局配置
 控制底层音频环境与录音行为。
@@ -133,38 +130,44 @@ vinput-config - fcitx5-vinput 配置文件格式与选项说明
 **raw_prev** (*布尔值*, 默认 `true`)
 :   是否在后处理等待期间于浮动面板中预览原始语音文本并支持回车提前上屏。关闭（`false`）时后处理期间保持紧凑单行状态，不展开原句辅助框，消除极速适配器在桌面环境下的弹窗闪烁。
 
-# VINPUT.CONF 结构 (FCITX5 插件配置)
+# HOTKEYS 统一快捷键配置
 
-Fcitx5 插件的配置文件为 INI 格式，位于 *~/.config/fcitx5/conf/vinput.conf*。
+所有前端（Fcitx5、Fcitx4 与 IBus）均从 *~/.config/vinput/config.json* 的顶层 **hotkeys** 对象读取触发模式和快捷键，使用标准 X11/XKB 按键名及可选修饰键前缀 `Control+`、`Alt+`、`Shift+`、`Super+`。
 
-```ini
-[Trigger]
-TriggerMode=Both
-TriggerKey=Alt_R
-CommandKeys=Control_R
-MenuKey=Shift_R
-PagePrevKeys=Page_Up,KP_Page_Up
-PageNextKeys=Page_Down,KP_Page_Down
+```json
+"hotkeys": {
+  "trigger_mode": "both",
+  "trigger_keys": ["Alt_R"],
+  "command_keys": ["Control_R"],
+  "menu_keys": ["Shift_R"],
+  "page_prev_keys": ["Page_Up", "KP_Page_Up"],
+  "page_next_keys": ["Page_Down", "KP_Page_Down"]
+}
 ```
 
-**TriggerMode** (*枚举值: Tap, Hold, Both*)
-:   按键触发模式。`Tap` 短按切换开始/停止；`Hold` 长按说话松开识别；`Both` 短按长按均可。
+**trigger_mode** (*枚举值: "tap", "hold", "both"*)
+:   按键触发模式。`"tap"` 短按切换开始/停止；`"hold"` 长按说话松开识别；`"both"` 短按长按均可（默认：`"both"`）。
 
-**TriggerKey** (*按键列表*)
-:   触发语音录音的快捷键（默认：右 Alt）。
+**trigger_keys** (*字符串数组*)
+:   触发语音录音的快捷键（默认：`["Alt_R"]`）。
 
-**CommandKeys** (*按键列表*)
-:   对选中文本执行划词语音指令的按键（默认：右 Control）。
+**command_keys** (*字符串数组*)
+:   对选中文本执行划词语音指令的按键（默认：`["Control_R"]`）。
 
-**MenuKey** (*按键列表*)
-:   打开统一命令面板（Command Palette）的快捷键（默认：右 Shift）。它替代旧的 `SceneMenuKey`；`AsrMenuKey` 已移除。
+**menu_keys** (*字符串数组*)
+:   打开统一命令面板（Command Palette）的快捷键（默认：`["Shift_R"]`）。
+
+**page_prev_keys** (*字符串数组*)
+:   在命令面板与候选菜单中翻到上一页的按键（默认：`["Page_Up", "KP_Page_Up"]`）。
+
+**page_next_keys** (*字符串数组*)
+:   在命令面板与候选菜单中翻到下一页的按键（默认：`["Page_Down", "KP_Page_Down"]`）。
+
+旧版各前端独立 INI 文件（*vinput.conf*、*fcitx-vinput.config*、*ibus.conf*）不再用于读取快捷键。请在 **vinput-gui**（**常规 → 快捷键**）中图形化编辑与录制；Fcitx5 附加组件设置按钮和 IBus 引擎设置按钮均会直接打开 **vinput-gui**。
 
 # 文件
 *~/.config/vinput/config.json*
 :   用户核心配置文件。
-
-*~/.config/fcitx5/conf/vinput.conf*
-:   Fcitx5 插件快捷键与界面配置文件。
 
 *~/.var/app/org.fcitx.Fcitx5/config/vinput/config.json*
 :   在 Flatpak 沙箱环境下的配置文件路径。

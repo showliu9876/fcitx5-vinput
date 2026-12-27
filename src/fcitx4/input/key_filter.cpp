@@ -36,7 +36,7 @@ boolean HandleVoiceKeyPress(VinputModule* mod, ActiveHotkey hotkey, FcitxKeySym 
     mod->active_hotkey = hotkey;
     mod->active_hotkey_sym = sym;
     mod->press_time = SteadyClock::now();
-    if (mod->config.Mode() == TriggerMode::Tap) {
+    if (mod->config.trigger_mode == TriggerMode::Tap) {
       mod->tap_pending_start = true;
       if (IsPureModifierPress(sym, state)) {
         return false;
@@ -60,7 +60,7 @@ boolean HandleVoiceKeyRelease(VinputModule* mod, ActiveHotkey hotkey, INPUT_RETU
   mod->tap_pending_start = false;
 
   const auto action =
-      EvaluateTapHoldTiming(mod->config.Mode(), SteadyClock::now() - mod->press_time);
+      EvaluateTapHoldTiming(mod->config.trigger_mode, SteadyClock::now() - mod->press_time);
   if (action == TapHoldAction::TapToggle && start_on_tap && !IsActiveStatus(mod->status)) {
     StartNewRecording(mod, hotkey);
   } else if (action == TapHoldAction::HoldStop &&

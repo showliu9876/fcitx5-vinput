@@ -161,7 +161,6 @@ using vinput::ibus::IsActiveStatus;
 using vinput::ibus::MenuMode;
 using vinput::ibus::OpenResultMenu;
 using vinput::ibus::ProcessEngineKeyEvent;
-using vinput::ibus::ReloadIbusConfigIfChanged;
 using vinput::ibus::UpdatePreedit;
 
 void HandleStatusChanged(IBusVinputEngine* self, Status status) {
@@ -206,6 +205,7 @@ void ReloadCoreSettings(EngineState* state) {
   const CoreConfig core = LoadCoreConfig();
   state->active_scene = core.scenes.activeScene;
   state->max_preview_width = core.preview.maxWidth;
+  vinput::ibus::ApplyHotkeys(&state->config, core.hotkeys);
 }
 
 void HandleRecognitionPartial(IBusVinputEngine* self, const std::string& text) {
@@ -283,8 +283,6 @@ void OnFocusIn(IBusEngine* engine) {
   auto* self = IBUS_VINPUT_ENGINE(engine);
   if (self->state != nullptr) {
     self->state->focused = true;
-    ReloadIbusConfigIfChanged(&self->state->config, &self->state->config_mtime,
-                              &self->state->config_loaded);
     ReloadCoreSettings(self->state);
     if (self->state->dbus_client) {
       self->state->dbus_client->QueryStatus();
@@ -344,9 +342,6 @@ static void ibus_vinput_engine_class_init(IBusVinputEngineClass* klass) {
 
 static void ibus_vinput_engine_init(IBusVinputEngine* self) {
   self->state = new EngineState();
-  vinput::ibus::EnsureDefaultIbusConfigFile();
-  ReloadIbusConfigIfChanged(&self->state->config, &self->state->config_mtime,
-                            &self->state->config_loaded);
   ReloadCoreSettings(self->state);
 
   vinput::ibus::DaemonCallbacks callbacks;

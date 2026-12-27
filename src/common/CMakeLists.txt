@@ -86,10 +86,11 @@ endif ()
 if (VINPUT_BUILD_FCITX5_ADDON
     OR VINPUT_BUILD_FCITX4_ADDON
     OR VINPUT_BUILD_IBUS_FRONTEND
+    OR (VINPUT_BUILD_CORE AND VINPUT_BUILD_GUI)
     OR BUILD_TESTING
 )
   add_library(
-    frontend STATIC frontend/palette_core.cpp frontend/palette_session.cpp
+    frontend STATIC frontend/hotkey.cpp frontend/palette_core.cpp frontend/palette_session.cpp
                     frontend/preedit_format.cpp
   )
 
@@ -99,5 +100,5 @@ if (VINPUT_BUILD_FCITX5_ADDON
 
   target_include_directories(frontend PUBLIC ${CMAKE_SOURCE_DIR}/src ${CMAKE_BINARY_DIR})
 
-  target_link_libraries(frontend PUBLIC config)
+  target_link_libraries(frontend PUBLIC config PkgConfig::XKBCOMMON)
 endif ()

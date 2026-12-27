@@ -49,6 +49,7 @@ BuildRequires:  pkgconfig(libcurl)
 BuildRequires:  pkgconfig(libarchive)
 BuildRequires:  pkgconfig(libpulse)
 BuildRequires:  pkgconfig(libsystemd)
+BuildRequires:  pkgconfig(xkbcommon)
 
 Requires:       fcitx5 >= 5.0.5
 Requires:       systemd

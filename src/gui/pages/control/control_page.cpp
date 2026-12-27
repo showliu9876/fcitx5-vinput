@@ -7,6 +7,7 @@
 #include <QFont>
 #include <QFormLayout>
 #include <QFrame>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
@@ -19,13 +20,17 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "common/audio/pulse_device.h"
 #include "common/config/core_config_types.h"
 #include "common/dbus/dbus_interface.h"
+#include "common/frontend/tap_hold.h"
 #include "common/utils/sandbox.h"
 
 #include "cli/runtime/dbus_client.h"
@@ -34,6 +39,7 @@
 #include "gui/utils/config_manager.h"
 
 #include "utils/gui_helpers.h"
+#include "widgets/hotkey_edit.h"
 
 namespace vinput::gui {
 
@@ -152,6 +158,57 @@ QWidget* ControlPage::buildPreviewSection() {
   return previewFrame;
 }
 
+QWidget* ControlPage::buildHotkeysSection() {
+  auto* hotkeysFrame = new QFrame();
+  hotkeysFrame->setFrameShape(QFrame::StyledPanel);
+  auto* hotkeysLayout = new QVBoxLayout(hotkeysFrame);
+  hotkeysLayout->addWidget(new QLabel(tr("<b>Hotkeys</b>")));
+
+  auto* modeRow = new QHBoxLayout();
+  modeRow->addWidget(new QLabel(tr("Trigger mode:")));
+
+  auto* modeGroup = new QButtonGroup(hotkeysFrame);
+  radioTriggerTap_ = new QRadioButton(tr("Tap"));
+  radioTriggerTap_->setToolTip(tr("Press once to start recording, press again to stop."));
+  radioTriggerHold_ = new QRadioButton(tr("Hold"));
+  radioTriggerHold_->setToolTip(tr("Hold to record and release to stop."));
+  radioTriggerBoth_ = new QRadioButton(tr("Both"));
+  radioTriggerBoth_->setToolTip(tr("Tap to toggle recording, or hold and release to stop."));
+  modeGroup->addButton(radioTriggerTap_);
+  modeGroup->addButton(radioTriggerHold_);
+  modeGroup->addButton(radioTriggerBoth_);
+  radioTriggerBoth_->setChecked(true);
+  modeRow->addWidget(radioTriggerTap_);
+  modeRow->addWidget(radioTriggerHold_);
+  modeRow->addWidget(radioTriggerBoth_);
+  modeRow->addStretch();
+  hotkeysLayout->addLayout(modeRow);
+
+  auto* grid = new QGridLayout();
+  grid->setColumnStretch(1, 1);
+  grid->setColumnStretch(3, 1);
+
+  editTriggerKeys_ = new HotkeyEdit(hotkeysFrame);
+  editCommandKeys_ = new HotkeyEdit(hotkeysFrame);
+  editMenuKeys_ = new HotkeyEdit(hotkeysFrame);
+  editPagePrevKeys_ = new HotkeyEdit(hotkeysFrame);
+  editPageNextKeys_ = new HotkeyEdit(hotkeysFrame);
+
+  grid->addWidget(new QLabel(tr("Trigger key:")), 0, 0);
+  grid->addWidget(editTriggerKeys_, 0, 1);
+  grid->addWidget(new QLabel(tr("Command key:")), 0, 2);
+  grid->addWidget(editCommandKeys_, 0, 3);
+  grid->addWidget(new QLabel(tr("Palette key:")), 1, 0);
+  grid->addWidget(editMenuKeys_, 1, 1);
+  grid->addWidget(new QLabel(tr("Previous page:")), 1, 2);
+  grid->addWidget(editPagePrevKeys_, 1, 3);
+  grid->addWidget(new QLabel(tr("Next page:")), 2, 0);
+  grid->addWidget(editPageNextKeys_, 2, 1);
+  hotkeysLayout->addLayout(grid);
+
+  return hotkeysFrame;
+}
+
 QWidget* ControlPage::buildDaemonSection() {
   auto* daemonFrame = new QFrame();
   daemonFrame->setFrameShape(QFrame::StyledPanel);
@@ -194,8 +251,10 @@ ControlPage::ControlPage(QWidget* parent)
   auto* layout = new QVBoxLayout(this);
 
   layout->addWidget(buildAudioSection());
-  layout->addSpacing(12);
+  layout->addSpacing(8);
   layout->addWidget(buildPreviewSection());
+  layout->addSpacing(8);
+  layout->addWidget(buildHotkeysSection());
   layout->addStretch();
   layout->addWidget(buildDaemonSection());
 
@@ -204,6 +263,7 @@ ControlPage::ControlPage(QWidget* parent)
 
   connect(&ConfigManager::Get(), &ConfigManager::audioChanged, this, &ControlPage::reloadAudio);
   connect(&ConfigManager::Get(), &ConfigManager::previewChanged, this, &ControlPage::reloadPreview);
+  connect(&ConfigManager::Get(), &ConfigManager::hotkeysChanged, this, &ControlPage::reloadHotkeys);
 
   QTimer::singleShot(0, this, &ControlPage::refreshDaemonStatus);
   QTimer::singleShot(0, this, &ControlPage::refreshDaemonAutoStart);
@@ -214,6 +274,7 @@ void ControlPage::reload() {
   refreshDaemonAutoStart();
   reloadAudio();
   reloadPreview();
+  reloadHotkeys();
 }
 
 void ControlPage::reloadAudio() {
@@ -254,6 +315,19 @@ void ControlPage::reloadPreview() {
   spinPreviewWindowSecs_->setValue(config.preview.nonStreaming.windowSecs);
   spinPreviewIntervalMs_->setEnabled(chkNonStreamingPreview_->isChecked());
   spinPreviewWindowSecs_->setEnabled(chkNonStreamingPreview_->isChecked());
+}
+
+void ControlPage::reloadHotkeys() {
+  const CoreConfig config = ConfigManager::Get().Load();
+  const auto mode = vinput::frontend::ParseTriggerMode(config.hotkeys.triggerMode);
+  radioTriggerTap_->setChecked(mode == vinput::frontend::TriggerMode::Tap);
+  radioTriggerHold_->setChecked(mode == vinput::frontend::TriggerMode::Hold);
+  radioTriggerBoth_->setChecked(mode == vinput::frontend::TriggerMode::Both);
+  editTriggerKeys_->setKeys(config.hotkeys.triggerKeys);
+  editCommandKeys_->setKeys(config.hotkeys.commandKeys);
+  editMenuKeys_->setKeys(config.hotkeys.menuKeys);
+  editPagePrevKeys_->setKeys(config.hotkeys.pagePrevKeys);
+  editPageNextKeys_->setKeys(config.hotkeys.pageNextKeys);
 }
 
 QString ControlPage::currentDevice() const {
@@ -301,6 +375,46 @@ int ControlPage::previewIntervalMs() const {
 int ControlPage::previewWindowSecs() const {
   return spinPreviewWindowSecs_ != nullptr ? spinPreviewWindowSecs_->value()
                                            : CoreConfig::Preview::NonStreaming::kDefaultWindowSecs;
+}
+
+std::string ControlPage::triggerMode() const {
+  if (radioTriggerTap_ != nullptr && radioTriggerTap_->isChecked()) {
+    return std::string(vinput::frontend::TriggerModeToString(vinput::frontend::TriggerMode::Tap));
+  }
+  if (radioTriggerHold_ != nullptr && radioTriggerHold_->isChecked()) {
+    return std::string(vinput::frontend::TriggerModeToString(vinput::frontend::TriggerMode::Hold));
+  }
+  return std::string(vinput::frontend::TriggerModeToString(vinput::frontend::TriggerMode::Both));
+}
+
+bool ControlPage::parseHotkeys(CoreConfig::Hotkeys* out, std::string* bad_token,
+                               QString* bad_label) const {
+  if (out == nullptr) {
+    return false;
+  }
+  out->triggerMode = triggerMode();
+
+  struct Field {
+    QString label;
+    HotkeyEdit* edit;
+    std::vector<std::string>* target;
+  };
+  const std::array<Field, 5> fields = {{
+      {.label = tr("Trigger key"), .edit = editTriggerKeys_, .target = &out->triggerKeys},
+      {.label = tr("Command key"), .edit = editCommandKeys_, .target = &out->commandKeys},
+      {.label = tr("Palette key"), .edit = editMenuKeys_, .target = &out->menuKeys},
+      {.label = tr("Previous page"), .edit = editPagePrevKeys_, .target = &out->pagePrevKeys},
+      {.label = tr("Next page"), .edit = editPageNextKeys_, .target = &out->pageNextKeys},
+  }};
+  return std::ranges::all_of(fields, [&](const Field& field) {
+    if (field.edit == nullptr || field.edit->parseKeys(field.target, bad_token)) {
+      return true;
+    }
+    if (bad_label != nullptr) {
+      *bad_label = field.label;
+    }
+    return false;
+  });
 }
 
 void ControlPage::refreshDaemonStatus() {

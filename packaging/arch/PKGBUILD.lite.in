@@ -6,7 +6,7 @@ arch=('x86_64')
 url='@VINPUT_PKGURL@'
 license=('GPL-3.0-only')
 options=(!debug !lto)
-makedepends=('clang' 'cmake' 'curl' 'fcitx5' 'ibus' 'libarchive' 'libpulse' 'mold' 'ninja' 'pkgconf' 'qt6-base' 'qt6-tools' 'systemd')
+makedepends=('clang' 'cmake' 'curl' 'fcitx5' 'ibus' 'libarchive' 'libpulse' 'libxkbcommon' 'mold' 'ninja' 'pkgconf' 'qt6-base' 'qt6-tools' 'systemd')
 source=('@VINPUT_SOURCE_ARCHIVE@')
 sha256sums=('@VINPUT_SOURCE_SHA256@')
 
@@ -35,7 +35,7 @@ build() {
 
 package_fcitx5-vinput-lite() {
     pkgdesc='Cloud voice input for Fcitx5, built without local ASR'
-    depends=('curl' 'fcitx5' 'libarchive' 'libpulse' 'qt6-base' 'systemd-libs')
+    depends=('curl' 'fcitx5' 'libarchive' 'libpulse' 'libxkbcommon' 'qt6-base' 'systemd-libs')
     provides=('fcitx5-vinput')
     conflicts=('fcitx5-vinput' 'ibus-vinput' 'ibus-vinput-lite' 'fcitx4-vinput' 'fcitx4-vinput-lite')
     optdepends=(
@@ -50,7 +50,7 @@ package_fcitx5-vinput-lite() {
 
 package_ibus-vinput-lite() {
     pkgdesc='Cloud voice input for IBus, built without local ASR'
-    depends=('curl' 'ibus' 'libarchive' 'libpulse' 'qt6-base' 'systemd-libs')
+    depends=('curl' 'ibus' 'libarchive' 'libpulse' 'libxkbcommon' 'qt6-base' 'systemd-libs')
     provides=('ibus-vinput')
     conflicts=('fcitx5-vinput' 'fcitx5-vinput-lite' 'ibus-vinput' 'fcitx4-vinput' 'fcitx4-vinput-lite')
     optdepends=(

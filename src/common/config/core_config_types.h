@@ -114,6 +114,17 @@ struct CoreConfig {
     [[nodiscard]] bool operator==(const Preview&) const = default;
   } preview;
 
+  struct Hotkeys {
+    std::string triggerMode{"both"};
+    std::vector<std::string> triggerKeys{"Alt_R"};
+    std::vector<std::string> commandKeys{"Control_R"};
+    std::vector<std::string> menuKeys{"Shift_R"};
+    std::vector<std::string> pagePrevKeys{"Page_Up", "KP_Page_Up"};
+    std::vector<std::string> pageNextKeys{"Page_Down", "KP_Page_Down"};
+
+    [[nodiscard]] bool operator==(const Hotkeys&) const = default;
+  } hotkeys;
+
   struct Llm {
     std::vector<LlmProvider> providers;
     std::vector<LlmAdapter> adapters;

@@ -243,7 +243,6 @@ void OpenPaletteMenu(IBusEngine* engine, EngineState* state) {
   if (state == nullptr) {
     return;
   }
-  ReloadIbusConfigIfChanged(&state->config, &state->config_mtime, &state->config_loaded);
   state->palette.SetQuery({});
   state->palette.Reload(nullptr);
   RebuildPaletteMenuWithFocus(engine, state, -1, nullptr);

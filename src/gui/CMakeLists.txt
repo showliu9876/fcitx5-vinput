@@ -25,6 +25,7 @@ set(VINPUT_GUI_SOURCES
     pages/extensions/extensions_page.cpp
     pages/resources/resource_page.cpp
     pages/llm/llm_page.cpp
+    widgets/hotkey_edit.cpp
 )
 
 set(VINPUT_GUI_HEADERS
@@ -40,6 +41,7 @@ set(VINPUT_GUI_HEADERS
     pages/extensions/extensions_page.h
     pages/resources/resource_page.h
     pages/llm/llm_page.h
+    widgets/hotkey_edit.h
 )
 
 if (VINPUT_ENABLE_LOCAL_ASR)
@@ -100,6 +102,7 @@ target_link_libraries(
           Qt${VINPUT_QT_VERSION_MAJOR}::Widgets
           Qt${VINPUT_QT_VERSION_MAJOR}::Network
           common
+          frontend
           pulse_device
           client_runtime
           PkgConfig::SDBUS

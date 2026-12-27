@@ -4,8 +4,10 @@
 #include <cstdint>
 #include <cstdlib>
 #include <dbus_public.h>
-#include <fcitx-config/iniparser.h>
+#include <fcitx-config/configuration.h>
 #include <fcitx-utils/event.h>
+#include <fcitx-utils/key.h>
+#include <fcitx-utils/keysym.h>
 #include <fcitx-utils/log.h>
 #include <fcitx/inputcontext.h>
 #include <filesystem>
@@ -18,8 +20,12 @@
 #include <unicodelib.h>
 #include <unicodelib_encodings.h>
 #include <utility>
+#include <vector>
 
 #include "common/config/core_config.h"
+#include "common/config/core_config_types.h"
+#include "common/frontend/hotkey.h"
+#include "common/frontend/tap_hold.h"
 #include "common/i18n.h"
 #include "common/json/json_access.h"
 #include "common/scene/postprocess_scene.h"
@@ -56,6 +62,29 @@ std::string SanitizeUtf8(const std::string& text) {
   return unicode::utf8::encode(decoded);
 }
 constexpr uint64_t kContextFlushDelayUsec = 5ULL * 1000ULL * 1000ULL; // 5 seconds
+
+fcitx::KeyList ParseFcitxKeyList(const std::vector<std::string>& specs) {
+  const auto parsed_list = vinput::frontend::ParseHotkeyList(specs);
+  fcitx::KeyList list;
+  list.reserve(parsed_list.size());
+  for (const auto& parsed : parsed_list) {
+    fcitx::KeyStates states;
+    if ((parsed.modifiers & vinput::frontend::HotkeyModifier::kControl) != 0) {
+      states |= fcitx::KeyState::Ctrl;
+    }
+    if ((parsed.modifiers & vinput::frontend::HotkeyModifier::kAlt) != 0) {
+      states |= fcitx::KeyState::Alt;
+    }
+    if ((parsed.modifiers & vinput::frontend::HotkeyModifier::kShift) != 0) {
+      states |= fcitx::KeyState::Shift;
+    }
+    if ((parsed.modifiers & vinput::frontend::HotkeyModifier::kSuper) != 0) {
+      states |= fcitx::KeyState::Super;
+    }
+    list.emplace_back(fcitx::Key(static_cast<fcitx::KeySym>(parsed.keysym), states).normalize());
+  }
+  return list;
+}
 
 bool IsCjkAtBoundary(std::string_view left, std::string_view right) noexcept {
   auto decode_first = [](std::string_view s) -> char32_t {
@@ -228,7 +257,7 @@ void VinputEngine::onInputContextDestroyed(fcitx::InputContext* ic) {
 
 void VinputEngine::onInputContextFocusIn(fcitx::InputContext* ic) {
   current_focused_ic_ = ic;
-  refreshPreviewConfig();
+  refreshCoreSettings();
   rememberInputContext(ic);
 }
 
@@ -342,13 +371,10 @@ VinputEngine::~VinputEngine() {
 }
 
 void VinputEngine::reloadConfig() {
-  fcitx::readAsIni(config_, kVinputConfigPath);
   applySettings();
 }
 
-void VinputEngine::save() {
-  fcitx::safeSaveAsIni(config_, kVinputConfigPath);
-}
+void VinputEngine::save() {}
 
 const fcitx::Configuration* VinputEngine::getConfig() const {
   return &config_;
@@ -357,16 +383,18 @@ const fcitx::Configuration* VinputEngine::getConfig() const {
 void VinputEngine::setConfig(const fcitx::RawConfig& rawConfig) {
   config_.load(rawConfig, true);
   applySettings();
-  save();
+}
+
+void VinputEngine::applyHotkeys(const CoreConfig::Hotkeys& hotkeys) {
+  trigger_keys_ = ParseFcitxKeyList(hotkeys.triggerKeys);
+  command_keys_ = ParseFcitxKeyList(hotkeys.commandKeys);
+  menu_keys_ = ParseFcitxKeyList(hotkeys.menuKeys);
+  page_prev_keys_ = ParseFcitxKeyList(hotkeys.pagePrevKeys);
+  page_next_keys_ = ParseFcitxKeyList(hotkeys.pageNextKeys);
+  trigger_mode_ = vinput::frontend::ParseTriggerMode(hotkeys.triggerMode);
 }
 
 void VinputEngine::applySettings() {
-  trigger_keys_ = config_.triggerKeys.value();
-  command_keys_ = config_.commandKeys.value();
-  menu_keys_ = config_.menuKeys.value();
-  page_prev_keys_ = config_.pagePrevKeys.value();
-  page_next_keys_ = config_.pageNextKeys.value();
-  trigger_mode_ = config_.triggerMode.value();
   reloadSceneConfig();
   reloadPaletteItems();
   if (palette_menu_visible_ && palette_menu_ic_ != nullptr) {
@@ -378,9 +406,16 @@ void VinputEngine::refreshPreviewConfig() {
   preview_config_ = LoadCoreConfig().preview;
 }
 
+void VinputEngine::refreshCoreSettings() {
+  auto core_config = LoadCoreConfig();
+  preview_config_ = core_config.preview;
+  applyHotkeys(core_config.hotkeys);
+}
+
 void VinputEngine::reloadSceneConfig() {
   auto core_config = LoadCoreConfig();
   preview_config_ = core_config.preview;
+  applyHotkeys(core_config.hotkeys);
   scene_config_.activeSceneId = core_config.scenes.activeScene;
   scene_config_.scenes = core_config.scenes.definitions;
   active_scene_id_ = scene_config_.activeSceneId;

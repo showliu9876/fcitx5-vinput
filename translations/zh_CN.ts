@@ -335,6 +335,10 @@
         <source>You are using the latest version (%1).</source>
         <translation>当前已是最新版本 (%1)。</translation>
     </message>
+    <message>
+        <source>Invalid hotkey '%1' in %2.</source>
+        <translation>%2 中的快捷键“%1”无效。</translation>
+    </message>
 </context>
 <context>
     <name>vinput::gui::ControlPage</name>
@@ -524,6 +528,78 @@
     <message>
         <source>Window:</source>
         <translation>窗口：</translation>
+    </message>
+    <message>
+        <source>&lt;b&gt;Hotkeys&lt;/b&gt;</source>
+        <translation>&lt;b&gt;快捷键&lt;/b&gt;</translation>
+    </message>
+    <message>
+        <source>Trigger mode:</source>
+        <translation>触发模式：</translation>
+    </message>
+    <message>
+        <source>Tap</source>
+        <translation>短按</translation>
+    </message>
+    <message>
+        <source>Press once to start recording, press again to stop.</source>
+        <translation>按一次开始录音，再按一次停止。</translation>
+    </message>
+    <message>
+        <source>Hold</source>
+        <translation>长按</translation>
+    </message>
+    <message>
+        <source>Hold to record and release to stop.</source>
+        <translation>按住录音，松开停止。</translation>
+    </message>
+    <message>
+        <source>Both</source>
+        <translation>均可</translation>
+    </message>
+    <message>
+        <source>Tap to toggle recording, or hold and release to stop.</source>
+        <translation>短按切换录音，或长按后松开停止。</translation>
+    </message>
+    <message>
+        <source>Trigger key:</source>
+        <translation>触发键：</translation>
+    </message>
+    <message>
+        <source>Command key:</source>
+        <translation>命令键：</translation>
+    </message>
+    <message>
+        <source>Palette key:</source>
+        <translation>命令面板键：</translation>
+    </message>
+    <message>
+        <source>Previous page:</source>
+        <translation>上一页：</translation>
+    </message>
+    <message>
+        <source>Next page:</source>
+        <translation>下一页：</translation>
+    </message>
+    <message>
+        <source>Trigger key</source>
+        <translation>触发键</translation>
+    </message>
+    <message>
+        <source>Command key</source>
+        <translation>命令键</translation>
+    </message>
+    <message>
+        <source>Palette key</source>
+        <translation>命令面板键</translation>
+    </message>
+    <message>
+        <source>Previous page</source>
+        <translation>上一页</translation>
+    </message>
+    <message>
+        <source>Next page</source>
+        <translation>下一页</translation>
     </message>
 </context>
 <context>
@@ -1656,6 +1732,25 @@ Found %2 model(s).</source>
     <message>
         <source>Error</source>
         <translation>错误</translation>
+    </message>
+</context>
+<context>
+    <name>vinput::gui::HotkeyEdit</name>
+    <message>
+        <source>Comma-separated X11/XKB key names (e.g. Alt_R, F8, Control+space).</source>
+        <translation>逗号分隔的 X11/XKB 按键名（如 Alt_R, F8, Control+space）。</translation>
+    </message>
+    <message>
+        <source>Record</source>
+        <translation>录制</translation>
+    </message>
+    <message>
+        <source>Click, then press a key, standalone modifier, or combination. Press Escape to cancel.</source>
+        <translation>点击后按下按键、单独修饰键或组合键；按 Esc 取消。</translation>
+    </message>
+    <message>
+        <source>Press a key...</source>
+        <translation>请按键...</translation>
     </message>
 </context>
 </TS>

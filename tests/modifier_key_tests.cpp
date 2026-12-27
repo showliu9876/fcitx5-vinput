@@ -23,18 +23,16 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <thread>
-#include <unistd.h>
 #include <utility>
 #include <vector>
 
 #include "common/asr/recognition_result.h"
 #include "common/frontend/palette_session.h"
+#include "common/frontend/tap_hold.h"
 #include "common/json/json_access.h"
 #include "common/utils/path_utils.h"
 
-#include "config/vinput_config.h"
 #include "core/vinput.h"
 #include "scoped_xdg_config.h"
 
@@ -69,28 +67,41 @@ protected:
   void updatePreeditImpl() override { last_preedit = inputPanel().clientPreedit().toString(); }
 };
 
-struct ScopedConfigDir {
-  std::filesystem::path dir;
-  ScopedConfigDir() {
-    std::error_code ec;
-    dir = std::filesystem::temp_directory_path() /
-          ("vinput_cfg_test_" + std::to_string(static_cast<long>(getpid())));
-    std::filesystem::create_directories(dir, ec);
+void WriteHotkeysConfig(std::string_view trigger_mode, const std::vector<std::string>& trigger_keys,
+                        const std::vector<std::string>& command_keys,
+                        const std::vector<std::string>& menu_keys) {
+  glz::json_t trigger_arr = glz::json_t::array_t{};
+  for (const auto& k : trigger_keys) {
+    trigger_arr.get_array().emplace_back(k);
   }
-  ~ScopedConfigDir() {
-    std::error_code ec;
-    std::filesystem::remove_all(dir, ec);
+  glz::json_t command_arr = glz::json_t::array_t{};
+  for (const auto& k : command_keys) {
+    command_arr.get_array().emplace_back(k);
   }
-  ScopedConfigDir(const ScopedConfigDir&) = delete;
-  ScopedConfigDir& operator=(const ScopedConfigDir&) = delete;
-  ScopedConfigDir(ScopedConfigDir&&) = delete;
-  ScopedConfigDir& operator=(ScopedConfigDir&&) = delete;
-};
+  glz::json_t menu_arr = glz::json_t::array_t{};
+  for (const auto& k : menu_keys) {
+    menu_arr.get_array().emplace_back(k);
+  }
+  const glz::json_t root = {
+      {"hotkeys",
+       {
+           {"trigger_mode", std::string(trigger_mode)},
+           {"trigger_keys", std::move(trigger_arr)},
+           {"command_keys", std::move(command_arr)},
+           {"menu_keys", std::move(menu_arr)},
+       }},
+  };
+  const auto path = vinput::path::CoreConfigPath();
+  std::filesystem::create_directories(path.parent_path());
+  std::ofstream out(path);
+  out << vinput::json::ToText(root);
+}
 
 void TestEvaluateTapHoldTiming() {
   std::cout << "--- 0. Testing EvaluateTapHoldTiming Pure Helper (#577) ---\n";
   using Action = VinputEngine::TapHoldAction;
   using std::chrono::milliseconds;
+  using vinput::frontend::TriggerMode;
 
   // Hold mode: always HoldStop regardless of duration
   expect(VinputEngine::EvaluateTapHoldTiming(TriggerMode::Hold, milliseconds(50)) ==
@@ -166,14 +177,12 @@ void TestChordInterruption(TestInputContext& ic, VinputEngine& engine) {
   expect(!engine.isRecordingActive(), "Chord release must not start recording");
 }
 
-void TestChordInterruptionTapMode(TestInputContext& ic, VinputEngine& engine,
-                                  const fcitx::RawConfig& base_config) {
+void TestChordInterruptionTapMode(TestInputContext& ic, VinputEngine& engine) {
   std::cout << "--- 2b. Testing Tap Mode Chord Interruption Regression (#577) ---\n";
   std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
-  fcitx::RawConfig tap_config = base_config;
-  tap_config.setValueByPath("TriggerMode", "Tap");
-  engine.setConfig(tap_config);
+  WriteHotkeysConfig("tap", {"Alt_R", "F8"}, {"Control_R"}, {"Shift_R"});
+  engine.reloadConfig();
 
   // 1. Positive control: Uninterrupted Alt_R release in Tap mode attempts to start recording
   ic.inputPanel().setPreedit(fcitx::Text());
@@ -216,7 +225,8 @@ void TestChordInterruptionTapMode(TestInputContext& ic, VinputEngine& engine,
          "Interrupted Alt_R release in Tap mode must NOT attempt to start recording");
 
   // Restore baseline config for subsequent tests
-  engine.setConfig(base_config);
+  WriteHotkeysConfig("both", {"Alt_R", "F8"}, {"Control_R"}, {"Shift_R"});
+  engine.reloadConfig();
   ic.inputPanel().setPreedit(fcitx::Text());
 }
 
@@ -720,7 +730,7 @@ void TestContextJournalAppField(fcitx::Instance& instance) {
 }
 
 void runAllTests() {
-  const ScopedConfigDir sandbox;
+  const vinput::test::ScopedXdgConfigDir sandbox("vinput_cfg_test");
 
   char arg0[] = "vinput-modifier-test";
   char arg1[] = "--disable=all";
@@ -730,17 +740,13 @@ void runAllTests() {
   TestInputContext ic(instance);
   VinputEngine engine(&instance);
 
-  fcitx::RawConfig test_config;
-  test_config.setValueByPath("TriggerKey/0", "Alt_R");
-  test_config.setValueByPath("TriggerKey/1", "F8");
-  test_config.setValueByPath("CommandKeys/0", "Control_R");
-  test_config.setValueByPath("MenuKey/0", "Shift_R");
-  engine.setConfig(test_config);
+  WriteHotkeysConfig("both", {"Alt_R", "F8"}, {"Control_R"}, {"Shift_R"});
+  engine.reloadConfig();
 
   TestEvaluateTapHoldTiming();
   TestSingleModifierTap(ic, engine);
   TestChordInterruption(ic, engine);
-  TestChordInterruptionTapMode(ic, engine, test_config);
+  TestChordInterruptionTapMode(ic, engine);
   TestNonTriggerRegularKeys(ic, engine);
   TestMultiTriggerIsolation(ic, engine);
   TestMenuKeyTriggerAndCombination(ic, engine);

@@ -15,6 +15,7 @@
       <license>GPL-3.0-or-later</license>
       <author>Vinput Contributors</author>
       <icon>vinput-gui</icon>
+      <setup>@CMAKE_INSTALL_FULL_BINDIR@/vinput-gui</setup>
       <layout>default</layout>
       <longname>Vinput Voice Input</longname>
       <description>Voice input frontend for vinput-daemon</description>

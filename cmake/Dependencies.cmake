@@ -27,6 +27,15 @@ if (VINPUT_BUILD_IBUS_FRONTEND)
   pkg_check_modules(IBUS REQUIRED IMPORTED_TARGET ibus-1.0 gio-2.0)
 endif ()
 
+if (VINPUT_BUILD_FCITX5_ADDON
+    OR VINPUT_BUILD_FCITX4_ADDON
+    OR VINPUT_BUILD_IBUS_FRONTEND
+    OR (VINPUT_BUILD_CORE AND VINPUT_BUILD_GUI)
+    OR BUILD_TESTING
+)
+  pkg_check_modules(XKBCOMMON REQUIRED IMPORTED_TARGET xkbcommon)
+endif ()
+
 # Resolve Qt6 or Qt5 (>= 5.12) in root directory scope (never inside a function) so subdirectories
 # (src/gui, tests) inherit Qt*Core_VERSION_* and QT_DEFAULT_MAJOR_VERSION natively for AUTOMOC and
 # Qt CMake macros.

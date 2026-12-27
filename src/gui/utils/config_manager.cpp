@@ -126,6 +126,7 @@ ConfigManager::SectionDiff ConfigManager::computeDiff(const CoreConfig& prev,
   return SectionDiff{
       .audio = !SameAudio(prev, next),
       .preview = prev.preview != next.preview,
+      .hotkeys = prev.hotkeys != next.hotkeys,
       .vad = !SameVad(prev, next),
       .hotwords = !SameHotwords(prev, next),
       .asr = !SameAsr(prev, next),
@@ -141,6 +142,9 @@ void ConfigManager::emitDiff(const SectionDiff& diff) {
   }
   if (diff.preview) {
     emit previewChanged();
+  }
+  if (diff.hotkeys) {
+    emit hotkeysChanged();
   }
   if (diff.vad) {
     emit vadChanged();

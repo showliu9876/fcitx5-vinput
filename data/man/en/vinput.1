@@ -232,8 +232,8 @@ Update a configuration value at the given JSON Pointer path.
 \f[B]config edit\f[R] \f[I]TARGET\f[R]
 Open the configuration file in \f[CR]$EDITOR\f[R].
 \f[I]TARGET\f[R] must be either \f[B]core\f[R]
-(\f[I]\(ti/.config/vinput/config.json\f[R]) or \f[B]fcitx\f[R]
-(\f[I]\(ti/.config/fcitx5/conf/vinput.conf\f[R]).
+(\f[I]\(ti/.config/vinput/config.json\f[R]) or \f[B]fcitx\f[R] (legacy
+\f[I]\(ti/.config/fcitx5/conf/vinput.conf\f[R]).
 .TP
 \f[B]config migrate\f[R] [\f[B]\-n\f[R], \f[B]\-\-dry\-run\f[R]]
 Migrate legacy configuration files in\-place to the latest format (with
@@ -289,11 +289,11 @@ Toggle recording start/stop.
 .SH FILES
 .TP
 \f[I]\(ti/.config/vinput/config.json\f[R]
-Core daemon, ASR, LLM, and scene configuration.
+Core daemon, ASR, LLM, scene, preview, and unified frontend hotkey
+configuration.
 .TP
 \f[I]\(ti/.config/fcitx5/conf/vinput.conf\f[R]
-Fcitx5 input method addon configuration (shortcuts, candidate count, UI
-options).
+Legacy Fcitx5 addon configuration path (no longer used for hotkeys).
 .TP
 \f[I]\(ti/.local/share/vinput/models/\f[R]
 Installed offline sherpa\-onnx models directory.

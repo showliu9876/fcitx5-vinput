@@ -227,7 +227,7 @@ systemctl --user enable --now vinput-daemon.service
 fcitx5 -r
 ```
 
-Fcitx5 automatically loads the `Vinput` module addon. All keys can be customized in **Fcitx5 Configuration → Addons → Vinput**.
+Fcitx5 automatically loads the `Vinput` module addon. Clicking the addon settings button launches `vinput-gui`.
 
 ### IBus (`ibus-vinput`)
 
@@ -246,6 +246,8 @@ fcitx -r
 Fcitx4 automatically loads the global `fcitx-vinput` module addon across all active Fcitx4 input methods (no input-method switching needed).
 
 ## Key bindings
+
+All frontends (Fcitx5, Fcitx4, and IBus) share the top-level `hotkeys` section in `~/.config/vinput/config.json`, configurable in `vinput-gui` (**General → Hotkeys**).
 
 | Key | Default | Function |
 |-----|---------|----------|

@@ -16,17 +16,14 @@ vinput-gui - Graphical configuration and resource management tool for fcitx5-vin
 
 It provides a user-friendly interface for:
 
-- **Audio & Control**: Selecting PulseAudio / `pipewire-pulse` microphone capture devices, adjusting recording gain, toggling VAD (Voice Activity Detection), and managing daemon service state.
+- **General**: Selecting PulseAudio / `pipewire-pulse` microphone capture devices, adjusting recording gain, configuring live preview and unified hotkeys, and managing daemon service state.
 - **Resource Management**: Browsing, downloading, activating, and uninstalling offline ASR models (**sherpa-onnx**), cloud ASR provider scripts, and LLM adapter scripts from the online registry.
 - **LLM & Scenes**: Configuring OpenAI-compatible LLM providers, writing custom prompt templates, setting context history lines, and managing postprocessing scenes.
 - **Hotwords**: Managing custom vocabulary and domain-specific words for local recognition models.
 
 # FILES
 *~/.config/vinput/config.json*
-:   Core daemon and recognition configuration.
-
-*~/.config/fcitx5/conf/vinput.conf*
-:   Fcitx5 input method addon configuration.
+:   Core daemon, recognition, preview, and unified hotkey configuration.
 
 */usr/share/applications/vinput-gui.desktop*
 :   Desktop entry file.

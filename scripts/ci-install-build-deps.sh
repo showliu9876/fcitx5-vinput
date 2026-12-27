@@ -75,6 +75,7 @@ ubuntu_apt_packages=(
   libarchive-dev
   libpulse-dev
   libsystemd-dev
+  libxkbcommon-dev
   "${qt6_apt_packages[@]}"
 )
 if [[ "${install_fcitx5}" == "true" ]]; then
@@ -274,6 +275,7 @@ debian12)
     libarchive-dev \
     libpulse-dev \
     libsystemd-dev \
+    libxkbcommon-dev \
     libfcitx5core-dev \
     libfcitx5config-dev \
     libfcitx5utils-dev \
@@ -327,6 +329,7 @@ debian11)
     libarchive-dev \
     libpulse-dev \
     libsystemd-dev \
+    libxkbcommon-dev \
     libfcitx5core-dev \
     libfcitx5config-dev \
     libfcitx5utils-dev \
@@ -356,6 +359,7 @@ fedora43)
     libarchive-devel \
     pulseaudio-libs-devel \
     systemd-devel \
+    libxkbcommon-devel \
     fcitx5-devel \
     ibus-devel
   install_qt_dnf
@@ -386,6 +390,7 @@ opensuse-leap)
     rpm-build \
     sccache \
     systemd-devel \
+    libxkbcommon-devel \
     zstd \
     fcitx5-devel \
     ibus-devel
@@ -401,6 +406,7 @@ archlinux)
     ibus \
     libarchive \
     libpulse \
+    libxkbcommon \
     mold \
     ninja \
     pkgconf \

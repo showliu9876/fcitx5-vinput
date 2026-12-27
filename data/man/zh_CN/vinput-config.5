@@ -4,17 +4,14 @@
 .SH 名称
 vinput\-config \- fcitx5\-vinput 配置文件格式与选项说明
 .SH 描述
-\f[B]fcitx5\-vinput\f[R] 使用两份主要的配置文件：
-.IP "1." 3
-\f[I]\(ti/.config/vinput/config.json\f[R] \(em
-核心配置，涵盖音频采集、ASR 引擎、LLM 服务商及后处理场景。
-.IP "2." 3
-\f[I]\(ti/.config/fcitx5/conf/vinput.conf\f[R] \(em Fcitx5
-插件配置，涵盖快捷键及界面显示设置。
+\f[B]fcitx5\-vinput\f[R] 使用 \f[I]\(ti/.config/vinput/config.json\f[R]
+统一保存配置，涵盖音频采集、ASR 引擎、LLM
+服务商、后处理场景、实时预览，以及在 Fcitx5、Fcitx4 与 IBus
+间共享的快捷键设置。
 .SH CONFIG.JSON 结构
-核心配置文件采用 JSON
-格式，主要包含四个顶级字段：\f[B]global\f[R]、\f[B]asr\f[R]、\f[B]llm\f[R]
-与 \f[B]scenes\f[R]。
+核心配置文件采用 JSON 格式，包含
+\f[B]global\f[R]、\f[B]asr\f[R]、\f[B]llm\f[R]、\f[B]scenes\f[R]、\f[B]preview\f[R]
+与 \f[B]hotkeys\f[R] 等顶级字段。
 .SS GLOBAL 全局配置
 控制底层音频环境与录音行为。
 .IP
@@ -137,41 +134,54 @@ LLM/适配器结果，在单结果时可直接上屏。
 .TP
 \f[B]raw_prev\f[R] (\f[I]布尔值\f[R], 默认 \f[CR]true\f[R])
 是否在后处理等待期间于浮动面板中预览原始语音文本并支持回车提前上屏。关闭（\f[CR]false\f[R]）时后处理期间保持紧凑单行状态，不展开原句辅助框，消除极速适配器在桌面环境下的弹窗闪烁。
-.SH VINPUT.CONF 结构 (FCITX5 插件配置)
-Fcitx5 插件的配置文件为 INI 格式，位于
-\f[I]\(ti/.config/fcitx5/conf/vinput.conf\f[R]。
+.SH HOTKEYS 统一快捷键配置
+所有前端（Fcitx5、Fcitx4 与 IBus）均从
+\f[I]\(ti/.config/vinput/config.json\f[R] 的顶层 \f[B]hotkeys\f[R]
+对象读取触发模式和快捷键，使用标准 X11/XKB 按键名及可选修饰键前缀
+\f[CR]Control+\f[R]、\f[CR]Alt+\f[R]、\f[CR]Shift+\f[R]、\f[CR]Super+\f[R]。
 .IP
 .EX
-\f[B][Trigger]\f[R]
-TriggerMode=Both
-TriggerKey=Alt_R
-CommandKeys=Control_R
-MenuKey=Shift_R
-PagePrevKeys=Page_Up,KP_Page_Up
-PageNextKeys=Page_Down,KP_Page_Down
+\(dqhotkeys\(dq\f[B]:\f[R] {
+  \(dqtrigger_mode\(dq: \(dqboth\(dq,
+  \(dqtrigger_keys\(dq: [\(dqAlt_R\(dq],
+  \(dqcommand_keys\(dq: [\(dqControl_R\(dq],
+  \(dqmenu_keys\(dq: [\(dqShift_R\(dq],
+  \(dqpage_prev_keys\(dq: [\(dqPage_Up\(dq, \(dqKP_Page_Up\(dq],
+  \(dqpage_next_keys\(dq: [\(dqPage_Down\(dq, \(dqKP_Page_Down\(dq]
+}
 .EE
 .TP
-\f[B]TriggerMode\f[R] (\f[I]枚举值: Tap, Hold, Both\f[R])
-按键触发模式。\f[CR]Tap\f[R] 短按切换开始/停止；\f[CR]Hold\f[R]
-长按说话松开识别；\f[CR]Both\f[R] 短按长按均可。
+\f[B]trigger_mode\f[R] (\f[I]枚举值: \(dqtap\(dq, \(dqhold\(dq, \(dqboth\(dq\f[R])
+按键触发模式。\f[CR]\(dqtap\(dq\f[R]
+短按切换开始/停止；\f[CR]\(dqhold\(dq\f[R]
+长按说话松开识别；\f[CR]\(dqboth\(dq\f[R]
+短按长按均可（默认：\f[CR]\(dqboth\(dq\f[R]）。
 .TP
-\f[B]TriggerKey\f[R] (\f[I]按键列表\f[R])
-触发语音录音的快捷键（默认：右 Alt）。
+\f[B]trigger_keys\f[R] (\f[I]字符串数组\f[R])
+触发语音录音的快捷键（默认：\f[CR][\(dqAlt_R\(dq]\f[R]）。
 .TP
-\f[B]CommandKeys\f[R] (\f[I]按键列表\f[R])
-对选中文本执行划词语音指令的按键（默认：右 Control）。
+\f[B]command_keys\f[R] (\f[I]字符串数组\f[R])
+对选中文本执行划词语音指令的按键（默认：\f[CR][\(dqControl_R\(dq]\f[R]）。
 .TP
-\f[B]MenuKey\f[R] (\f[I]按键列表\f[R])
-打开统一命令面板（Command Palette）的快捷键（默认：右
-Shift）。它替代旧的 \f[CR]SceneMenuKey\f[R]；\f[CR]AsrMenuKey\f[R]
-已移除。
+\f[B]menu_keys\f[R] (\f[I]字符串数组\f[R])
+打开统一命令面板（Command
+Palette）的快捷键（默认：\f[CR][\(dqShift_R\(dq]\f[R]）。
+.TP
+\f[B]page_prev_keys\f[R] (\f[I]字符串数组\f[R])
+在命令面板与候选菜单中翻到上一页的按键（默认：\f[CR][\(dqPage_Up\(dq, \(dqKP_Page_Up\(dq]\f[R]）。
+.TP
+\f[B]page_next_keys\f[R] (\f[I]字符串数组\f[R])
+在命令面板与候选菜单中翻到下一页的按键（默认：\f[CR][\(dqPage_Down\(dq, \(dqKP_Page_Down\(dq]\f[R]）。
+.PP
+旧版各前端独立 INI
+文件（\f[I]vinput.conf\f[R]、\f[I]fcitx\-vinput.config\f[R]、\f[I]ibus.conf\f[R]）不再用于读取快捷键。请在
+\f[B]vinput\-gui\f[R]（\f[B]常规 →
+快捷键\f[R]）中图形化编辑与录制；Fcitx5 附加组件设置按钮和 IBus
+引擎设置按钮均会直接打开 \f[B]vinput\-gui\f[R]。
 .SH 文件
 .TP
 \f[I]\(ti/.config/vinput/config.json\f[R]
 用户核心配置文件。
-.TP
-\f[I]\(ti/.config/fcitx5/conf/vinput.conf\f[R]
-Fcitx5 插件快捷键与界面配置文件。
 .TP
 \f[I]\(ti/.var/app/org.fcitx.Fcitx5/config/vinput/config.json\f[R]
 在 Flatpak 沙箱环境下的配置文件路径。

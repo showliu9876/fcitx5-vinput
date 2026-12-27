@@ -4,17 +4,14 @@
 .SH NAME
 vinput\-config \- Configuration format and options for fcitx5\-vinput
 .SH DESCRIPTION
-\f[B]fcitx5\-vinput\f[R] uses two configuration files:
-.IP "1." 3
-\f[I]\(ti/.config/vinput/config.json\f[R] \(em Core configuration for
-audio capture, ASR engines, LLM providers, and postprocessing scenes.
-.IP "2." 3
-\f[I]\(ti/.config/fcitx5/conf/vinput.conf\f[R] \(em Fcitx5 addon
-configuration for keybindings and UI settings.
+\f[B]fcitx5\-vinput\f[R] stores its configuration in
+\f[I]\(ti/.config/vinput/config.json\f[R], covering audio capture, ASR
+engines, LLM providers, postprocessing scenes, live preview, and unified
+hotkeys shared across Fcitx5, Fcitx4, and IBus.
 .SH CONFIG.JSON STRUCTURE
-The core configuration file is JSON\-formatted with four top\-level
-sections: \f[B]global\f[R], \f[B]asr\f[R], \f[B]llm\f[R], and
-\f[B]scenes\f[R].
+The core configuration file is JSON\-formatted with top\-level sections
+including \f[B]global\f[R], \f[B]asr\f[R], \f[B]llm\f[R],
+\f[B]scenes\f[R], \f[B]preview\f[R], and \f[B]hotkeys\f[R].
 .SS GLOBAL SECTION
 Controls runtime audio environment and capture settings.
 .IP
@@ -151,43 +148,60 @@ postprocessing and allow pressing Enter to use it immediately.
 When disabled (\f[CR]false\f[R]), postprocessing remains as a compact
 single line without expanding the lower transcript box, eliminating
 visual flicker for fast local adapters.
-.SH VINPUT.CONF STRUCTURE (FCITX5 ADDON)
-The Fcitx5 addon configuration file is stored in INI format at
-\f[I]\(ti/.config/fcitx5/conf/vinput.conf\f[R].
+.SH HOTKEYS SECTION
+All frontends (Fcitx5, Fcitx4, and IBus) read keybindings and trigger
+mode from the top\-level \f[B]hotkeys\f[R] object in
+\f[I]\(ti/.config/vinput/config.json\f[R], using canonical X11/XKB
+keysym names with optional \f[CR]Control+\f[R], \f[CR]Alt+\f[R],
+\f[CR]Shift+\f[R], and \f[CR]Super+\f[R] modifiers.
 .IP
 .EX
-\f[B][Trigger]\f[R]
-TriggerMode=Both
-TriggerKey=Alt_R
-CommandKeys=Control_R
-MenuKey=Shift_R
-PagePrevKeys=Page_Up,KP_Page_Up
-PageNextKeys=Page_Down,KP_Page_Down
+\(dqhotkeys\(dq\f[B]:\f[R] {
+  \(dqtrigger_mode\(dq: \(dqboth\(dq,
+  \(dqtrigger_keys\(dq: [\(dqAlt_R\(dq],
+  \(dqcommand_keys\(dq: [\(dqControl_R\(dq],
+  \(dqmenu_keys\(dq: [\(dqShift_R\(dq],
+  \(dqpage_prev_keys\(dq: [\(dqPage_Up\(dq, \(dqKP_Page_Up\(dq],
+  \(dqpage_next_keys\(dq: [\(dqPage_Down\(dq, \(dqKP_Page_Down\(dq]
+}
 .EE
 .TP
-\f[B]TriggerMode\f[R] (\f[I]enum: Tap, Hold, Both\f[R])
+\f[B]trigger_mode\f[R] (\f[I]enum: \(dqtap\(dq, \(dqhold\(dq, \(dqboth\(dq\f[R])
 Trigger activation mode.
-\f[CR]Tap\f[R] toggles recording; \f[CR]Hold\f[R] records while key is
-pressed; \f[CR]Both\f[R] enables tap\-to\-toggle and hold\-to\-talk.
+\f[CR]\(dqtap\(dq\f[R] toggles recording; \f[CR]\(dqhold\(dq\f[R]
+records while key is pressed; \f[CR]\(dqboth\(dq\f[R] enables
+tap\-to\-toggle and hold\-to\-talk (default: \f[CR]\(dqboth\(dq\f[R]).
 .TP
-\f[B]TriggerKey\f[R] (\f[I]key list\f[R])
-Keys used to trigger voice recording (default: Right Alt).
+\f[B]trigger_keys\f[R] (\f[I]string array\f[R])
+Keys used to trigger voice recording (default:
+\f[CR][\(dqAlt_R\(dq]\f[R]).
 .TP
-\f[B]CommandKeys\f[R] (\f[I]key list\f[R])
-Keys used to record a voice command on selected text (default: Right
-Control).
+\f[B]command_keys\f[R] (\f[I]string array\f[R])
+Keys used to record a voice command on selected text (default:
+\f[CR][\(dqControl_R\(dq]\f[R]).
 .TP
-\f[B]MenuKey\f[R] (\f[I]key list\f[R])
-Keys used to open the unified command palette (default: Right Shift).
-This replaces the old \f[CR]SceneMenuKey\f[R]; \f[CR]AsrMenuKey\f[R] was
-removed.
+\f[B]menu_keys\f[R] (\f[I]string array\f[R])
+Keys used to open the unified command palette (default:
+\f[CR][\(dqShift_R\(dq]\f[R]).
+.TP
+\f[B]page_prev_keys\f[R] (\f[I]string array\f[R])
+Keys for paging backward in the command palette and candidate menus
+(default: \f[CR][\(dqPage_Up\(dq, \(dqKP_Page_Up\(dq]\f[R]).
+.TP
+\f[B]page_next_keys\f[R] (\f[I]string array\f[R])
+Keys for paging forward in the command palette and candidate menus
+(default: \f[CR][\(dqPage_Down\(dq, \(dqKP_Page_Down\(dq]\f[R]).
+.PP
+Legacy per\-frontend INI files (\f[I]vinput.conf\f[R],
+\f[I]fcitx\-vinput.config\f[R], \f[I]ibus.conf\f[R]) are no longer read
+for hotkeys.
+Use \f[B]vinput\-gui\f[R] (\f[B]General → Hotkeys\f[R]) to edit and
+capture bindings graphically; Fcitx5\(aqs addon settings button and
+IBus\(aqs engine setup button both launch \f[B]vinput\-gui\f[R].
 .SH FILES
 .TP
 \f[I]\(ti/.config/vinput/config.json\f[R]
 User core configuration file.
-.TP
-\f[I]\(ti/.config/fcitx5/conf/vinput.conf\f[R]
-User Fcitx5 addon configuration file.
 .TP
 \f[I]\(ti/.var/app/org.fcitx.Fcitx5/config/vinput/config.json\f[R]
 Configuration path when running inside Flatpak.

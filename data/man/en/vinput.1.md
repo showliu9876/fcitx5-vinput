@@ -203,7 +203,7 @@ Manage audio receiver plugins.
 :   Update a configuration value at the given JSON Pointer path.
 
 **config edit** *TARGET*
-:   Open the configuration file in `$EDITOR`. *TARGET* must be either **core** (*~/.config/vinput/config.json*) or **fcitx** (*~/.config/fcitx5/conf/vinput.conf*).
+:   Open the configuration file in `$EDITOR`. *TARGET* must be either **core** (*~/.config/vinput/config.json*) or **fcitx** (legacy *~/.config/fcitx5/conf/vinput.conf*).
 
 **config migrate** [**-n**, **--dry-run**]
 :   Migrate legacy configuration files in-place to the latest format (with automatic backups saved under `backups/`). Pass **-n** to preview pending changes without modifying files.
@@ -245,10 +245,10 @@ Manage audio receiver plugins.
 
 # FILES
 *~/.config/vinput/config.json*
-:   Core daemon, ASR, LLM, and scene configuration.
+:   Core daemon, ASR, LLM, scene, preview, and unified frontend hotkey configuration.
 
 *~/.config/fcitx5/conf/vinput.conf*
-:   Fcitx5 input method addon configuration (shortcuts, candidate count, UI options).
+:   Legacy Fcitx5 addon configuration path (no longer used for hotkeys).
 
 *~/.local/share/vinput/models/*
 :   Installed offline sherpa-onnx models directory.

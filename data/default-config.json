@@ -12,6 +12,14 @@
     "duck_output_while_recording": false,
     "duck_output_volume": 0.25
   },
+  "hotkeys": {
+    "trigger_mode": "both",
+    "trigger_keys": ["Alt_R"],
+    "command_keys": ["Control_R"],
+    "menu_keys": ["Shift_R"],
+    "page_prev_keys": ["Page_Up", "KP_Page_Up"],
+    "page_next_keys": ["Page_Down", "KP_Page_Down"]
+  },
   "asr": {
     "active_provider": "sherpa-onnx",
     "normalize_audio": true,

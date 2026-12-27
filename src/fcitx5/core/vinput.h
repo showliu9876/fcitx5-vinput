@@ -81,20 +81,9 @@ public:
   using TapHoldAction = vinput::frontend::TapHoldAction;
 
   [[nodiscard]] static constexpr TapHoldAction
-  EvaluateTapHoldTiming(TriggerMode mode, std::chrono::steady_clock::duration duration) noexcept {
-    vinput::frontend::TriggerMode mapped = vinput::frontend::TriggerMode::Both;
-    switch (mode) {
-    case TriggerMode::Tap:
-      mapped = vinput::frontend::TriggerMode::Tap;
-      break;
-    case TriggerMode::Hold:
-      mapped = vinput::frontend::TriggerMode::Hold;
-      break;
-    case TriggerMode::Both:
-      mapped = vinput::frontend::TriggerMode::Both;
-      break;
-    }
-    return vinput::frontend::EvaluateTapHoldTiming(mapped, duration);
+  EvaluateTapHoldTiming(vinput::frontend::TriggerMode mode,
+                        std::chrono::steady_clock::duration duration) noexcept {
+    return vinput::frontend::EvaluateTapHoldTiming(mode, duration);
   }
 
   void handleRecognitionPartial(const std::string& transcript_text);
@@ -111,7 +100,9 @@ public:
 
 private:
   void applySettings();
+  void applyHotkeys(const CoreConfig::Hotkeys& hotkeys);
   void refreshPreviewConfig();
+  void refreshCoreSettings();
   void reloadSceneConfig();
   [[nodiscard]] vinput::frontend::PaletteBackendOps makePaletteBackendOps();
   void showPaletteMenu(fcitx::InputContext* ic, const std::string& initial_query = {});
@@ -320,7 +311,7 @@ private:
   VinputConfig config_;
   std::unique_ptr<vinput::addon::AsyncContextWriter> context_writer_;
   CoreConfig::Preview preview_config_{};
-  TriggerMode trigger_mode_{TriggerMode::Both};
+  vinput::frontend::TriggerMode trigger_mode_{vinput::frontend::TriggerMode::Both};
 };
 
 class VinputEngineFactory : public fcitx::AddonFactory {
