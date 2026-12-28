@@ -13,6 +13,7 @@ struct StartCommand {
   std::string mode = "normal"; // "normal" or "command"
   std::string selected_text;
   std::string capture_device;
+  bool continuous = false;
 };
 
 struct StopCommand {

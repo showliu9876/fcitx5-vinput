@@ -368,7 +368,7 @@ void AudioCapture::DisconnectStream() noexcept {
 
 void AudioCapture::ClearCallbackState() noexcept {
   recording_armed_ns_.store(0, std::memory_order_release);
-  first_buffer_ns_.store(0, std::memory_order_release);
+  // Keep first_buffer_ns_ readable after StopAndDrain(); ArmRecording() resets it.
   first_buffer_notified_.store(false, std::memory_order_release);
   has_pending_error_.store(false, std::memory_order_release);
   const std::scoped_lock lock(callback_mutex_);
@@ -518,9 +518,21 @@ void AudioCapture::ResetDropCounters() noexcept {
   dropped_samples_.store(0, std::memory_order_relaxed);
 }
 
+std::size_t AudioCapture::TakeDroppedSamples() noexcept {
+  return dropped_samples_.exchange(0, std::memory_order_relaxed);
+}
+
 std::optional<long> AudioCapture::FirstBufferLatencyMs() const {
   return vinput::time::ElapsedMsFromNs(recording_armed_ns_.load(std::memory_order_acquire),
                                        first_buffer_ns_.load(std::memory_order_acquire));
+}
+
+std::optional<int64_t> AudioCapture::FirstBufferTimestampNs() const {
+  const int64_t ns = first_buffer_ns_.load(std::memory_order_acquire);
+  if (ns <= 0) {
+    return std::nullopt;
+  }
+  return ns;
 }
 
 void AudioCapture::SetTargetObject(std::string target_object) {

@@ -1,8 +1,10 @@
 #pragma once
 
+#include <optional>
 #include <string_view>
 
 #include "common/asr/recognition_result.h"
+#include "common/client/client_event.h"
 #include "common/dbus/dbus_interface.h"
 #include "common/notify/notification_bridge.h"
 
@@ -23,7 +25,8 @@ public:
 
   virtual void OnStatusChanged(vinput::dbus::Status status, bool ime) = 0;
   virtual void OnPartialText(std::string_view text, bool ime) = 0;
-  virtual void OnRecognitionResult(const vinput::result::Payload& payload, bool ime) = 0;
+  virtual void OnRecognitionResult(const vinput::result::Payload& payload, bool ime,
+                                   std::optional<vinput::client::AudioTimeRange> audio) = 0;
   virtual void OnNotification(const vinput::notify::Notification& notification) = 0;
 };
 

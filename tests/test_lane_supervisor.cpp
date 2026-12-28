@@ -2,6 +2,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -10,6 +11,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -21,10 +23,12 @@
 
 #include "common/config/core_config_types.h"
 #include "common/dbus/dbus_interface.h"
+#include "common/utils/time_utils.h"
 #include "common/utils/unique_fd.h"
 
 #include "daemon/asr/runtime/recognition_contract.h"
 #include "daemon/asr/runtime/recognition_session_manager.h"
+#include "daemon/audio/audio_input_source.h"
 #include "daemon/audio/mock_audio_input_source.h"
 #include "daemon/audio/output_ducker.h"
 #include "daemon/runtime/lane_supervisor.h"
@@ -56,7 +60,8 @@ using vinput::daemon::runtime::RecognitionPipelineResult;
 
 class FakeSession final : public RecognitionSession {
 public:
-  explicit FakeSession(std::string text) : text_(std::move(text)) {}
+  explicit FakeSession(std::string text, std::atomic<std::size_t>* finished_samples = nullptr)
+      : text_(std::move(text)), finished_samples_(finished_samples) {}
 
   bool PushAudio(std::span<const int16_t> pcm, std::string*) override {
     sample_count_ += pcm.size();
@@ -64,6 +69,9 @@ public:
   }
 
   bool Finish(std::string*) override {
+    if (finished_samples_ != nullptr) {
+      *finished_samples_ = sample_count_;
+    }
     events_.push_back({RecognitionEventKind::FinalText, text_, {}});
     events_.push_back({RecognitionEventKind::Completed, {}, {}});
     return true;
@@ -79,10 +87,57 @@ public:
 
 private:
   std::string text_;
+  std::atomic<std::size_t>* finished_samples_;
   std::size_t sample_count_ = 0;
   bool cancelled_ = false;
   std::vector<RecognitionEvent> events_;
 };
+
+class StopArrivalSource final : public vinput::daemon::audio::AudioInputSource {
+public:
+  bool Begin(std::string_view, FirstBufferCallback, ErrorCallback, std::string*) override {
+    first_ns_ = 0;
+    recording_ = true;
+    return true;
+  }
+
+  std::vector<int16_t> StopAndDrain() override {
+    if (first_ns_ == 0) {
+      // Simulate the first buffer arriving between DrainAvailable() and StopAndDrain().
+      first_ns_ = vinput::time::SteadyNowNs();
+    }
+    recording_ = false;
+    return std::vector<int16_t>(16000, 2048);
+  }
+
+  void Abort() override { recording_ = false; }
+
+  std::size_t DrainAvailable(SampleConsumer) override { return 0; }
+
+  [[nodiscard]] bool IsRecording() const override { return recording_; }
+  [[nodiscard]] std::size_t DroppedSamples() const noexcept override { return 0; }
+  void ResetDropCounters() noexcept override {}
+  [[nodiscard]] std::size_t TakeDroppedSamples() noexcept override { return 0; }
+  [[nodiscard]] std::optional<long> FirstBufferLatencyMs() const override { return std::nullopt; }
+  [[nodiscard]] std::optional<int64_t> FirstBufferTimestampNs() const override {
+    if (first_ns_ <= 0) {
+      return std::nullopt;
+    }
+    return first_ns_;
+  }
+
+private:
+  int64_t first_ns_ = 0;
+  bool recording_ = false;
+};
+
+void WaitUntilHeadlessLaneCount(LaneSupervisor& supervisor, std::size_t expected) {
+  for (int i = 0; i < 200 && supervisor.HeadlessLaneCount() != expected; ++i) {
+    supervisor.FlushDeferredActions();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  TEST_ASSERT(supervisor.HeadlessLaneCount() == expected);
+}
 
 CoreConfig MakeConfig(bool duck) {
   CoreConfig cfg;
@@ -647,10 +702,396 @@ void TestPrimaryImeStatusAndClientBroadcastSequence() {
   }
 }
 
+void TestContinuousHeadless(AudioDeliveryMode delivery) {
+  MockAudioInputSource primary;
+  MockAudioInputSource* mic = nullptr;
+  std::atomic<int> sessions{0};
+  std::atomic<std::size_t> finished_samples{0};
+  std::vector<std::string> commits;
+  std::vector<std::string> all_lines;
+  LaneSupervisorOptions opts;
+  opts.load_config = [] { return MakeConfig(false); };
+  bool running = true;
+  opts.client_is_running = [&](std::string_view) { return running; };
+  opts.vad_model_path.clear(); // Use deterministic RMS input in both build variants.
+  opts.create_headless_capture = [&](std::string*) {
+    auto source = std::make_unique<MockAudioInputSource>();
+    mic = source.get();
+    return source;
+  };
+  opts.create_asr_session = [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
+                                const std::function<void()>&) {
+    ++sessions;
+    desc->capabilities.audio_delivery_mode = delivery;
+    return std::make_unique<FakeSession>("caption", &finished_samples);
+  };
+  opts.run_postprocess = [](const PostprocessRequest& req, const CoreConfig&,
+                            const std::function<void()>&, const std::atomic<bool>*) {
+    RecognitionPipelineResult result;
+    result.payload.commitText = req.text;
+    return result;
+  };
+  opts.client_broadcast = [](std::string_view) {};
+  opts.client_send_to = [&](std::string_view id, std::string_view line) {
+    TEST_ASSERT(id == "captions");
+    all_lines.emplace_back(line);
+    if (line.find(R"("type":"committed")") != std::string_view::npos) {
+      commits.emplace_back(line);
+    }
+    return true;
+  };
+  LaneSupervisor supervisor(&primary, nullptr, nullptr, nullptr, std::move(opts));
+  const auto send = [&](std::string_view line) {
+    supervisor.EnqueueClientLine("captions", line);
+    supervisor.FlushDeferredActions();
+  };
+  const auto wait_for = [&](std::size_t count) {
+    for (int i = 0; i < 200 && commits.size() < count; ++i) {
+      supervisor.FlushDeferredActions();
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    TEST_ASSERT(commits.size() == count);
+  };
+
+  constexpr auto start =
+      R"({"type":"start","ime":false,"continuous":true,"capture_device":"test"})";
+  send(start);
+  TEST_ASSERT(mic && mic->IsRecording() && mic->LastTarget() == "test");
+  const std::vector<int16_t> silence(19200, 0);
+  const std::vector<int16_t> voice(16000, 2048);
+  mic->PushSamples(silence);
+  supervisor.FlushDeferredActions();
+  TEST_ASSERT(sessions == 0 && supervisor.GetHeadlessLaneStatus("captions") == "idle");
+
+  // One drain, two complete utterances. Neither result may depend on worker speed.
+  for (int i = 0; i < 2; ++i) {
+    mic->PushSamples(voice);
+    mic->PushSamples(silence);
+  }
+  wait_for(2);
+  TEST_ASSERT(sessions == 2 && mic->IsRecording());
+  const auto stamp = [](const std::string& line, const std::string& key) {
+    const auto at = line.find(key);
+    TEST_ASSERT(at != std::string::npos);
+    return std::stoll(line.substr(at + key.size()));
+  };
+  const auto end = stamp(commits[0], R"("end_ms":)");
+  TEST_ASSERT(end - stamp(commits[0], R"("start_ms":)") == 2500);
+  TEST_ASSERT(stamp(commits[1], R"("start_ms":)") == end);
+  TEST_ASSERT(stamp(commits[1], R"("end_ms":)") == end + 2200);
+
+  mic->PushSamples(voice);
+  supervisor.FlushDeferredActions();
+  // The next sentence is already in the ring when IME takes the microphone.
+  mic->PushSamples(silence);
+  mic->PushSamples(voice);
+  TEST_ASSERT(supervisor.StartRecording().ok);
+  supervisor.FlushDeferredActions();
+  TEST_ASSERT(!mic->IsRecording() && mic->PushSamples(voice) == 0);
+  TEST_ASSERT(supervisor.CancelOperation(false).ok);
+  wait_for(4);
+  TEST_ASSERT(mic->IsRecording());
+  TEST_ASSERT(stamp(commits[3], R"("start_ms":)") == stamp(commits[2], R"("end_ms":)"));
+
+  mic->PushSamples(std::vector<int16_t>(4800, 2048));
+  send(R"({"type":"stop","ime":false})");
+  wait_for(5);
+  TEST_ASSERT(finished_samples == 8000);
+  TEST_ASSERT(stamp(commits[4], R"("end_ms":)") - stamp(commits[4], R"("start_ms":)") == 300);
+  WaitUntilHeadlessLaneCount(supervisor, 0);
+  send(start);
+  TEST_ASSERT(mic && mic->IsRecording());
+  mic->PushSamples(voice);
+  supervisor.FlushDeferredActions();
+  send(R"({"type":"cancel","ime":false})");
+  TEST_ASSERT(supervisor.HeadlessLaneCount() == 0 && commits.size() == 5);
+  send(start);
+  TEST_ASSERT(mic && mic->IsRecording());
+  send(R"({"type":"inject","ime":false,"stage":"partial","text":"live"})");
+  send(R"({"type":"inject","ime":false,"stage":"final","text":"hello"})");
+  TEST_ASSERT(mic->IsRecording());
+  TEST_ASSERT(commits.size() == 6);
+  TEST_ASSERT(commits.back().find("hello") != std::string::npos);
+  TEST_ASSERT(commits.back().find("start_ms") == std::string::npos);
+  TEST_ASSERT(std::ranges::any_of(all_lines, [](const auto& line) {
+    return line.find(R"("type":"partial")") != std::string::npos &&
+           line.find("live") != std::string::npos;
+  }));
+  running = false;
+  supervisor.FlushDeferredActions();
+  TEST_ASSERT(supervisor.HeadlessLaneCount() == 0);
+}
+
+void TestContinuousStopAppliesFirstBufferTimestamp() {
+  MockAudioInputSource primary;
+  StopArrivalSource* mic = nullptr;
+  std::vector<std::string> commits;
+
+  LaneSupervisorOptions opts;
+  opts.load_config = [] { return MakeConfig(false); };
+  opts.client_is_running = [](std::string_view) { return true; };
+  opts.vad_model_path.clear();
+  opts.create_headless_capture = [&](std::string*) {
+    auto source = std::make_unique<StopArrivalSource>();
+    mic = source.get();
+    return source;
+  };
+  opts.create_asr_session = [](const CoreConfig&, BackendDescriptor* desc, std::string*,
+                               const std::function<void()>&) {
+    desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
+    return std::make_unique<FakeSession>("caption");
+  };
+  opts.run_postprocess = [](const PostprocessRequest& req, const CoreConfig&,
+                            const std::function<void()>&, const std::atomic<bool>*) {
+    RecognitionPipelineResult result;
+    result.payload.commitText = req.text;
+    return result;
+  };
+  opts.client_broadcast = [](std::string_view) {};
+  opts.client_send_to = [&](std::string_view id, std::string_view line) {
+    TEST_ASSERT(id == "captions");
+    if (line.find(R"("type":"committed")") != std::string_view::npos) {
+      commits.emplace_back(line);
+    }
+    return true;
+  };
+
+  LaneSupervisor supervisor(&primary, nullptr, nullptr, nullptr, std::move(opts));
+  const auto send = [&](std::string_view line) {
+    supervisor.EnqueueClientLine("captions", line);
+    supervisor.FlushDeferredActions();
+  };
+  send(R"({"type":"start","ime":false,"continuous":true,"capture_device":"test"})");
+  TEST_ASSERT(mic && mic->IsRecording());
+  std::this_thread::sleep_for(std::chrono::milliseconds(60));
+  const auto before_stop_ms = vinput::time::CurrentUnixTimestampMs();
+  send(R"({"type":"stop","ime":false})");
+  const auto after_stop_ms = vinput::time::CurrentUnixTimestampMs();
+  for (int i = 0; i < 200 && commits.empty(); ++i) {
+    supervisor.FlushDeferredActions();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  TEST_ASSERT(commits.size() == 1);
+  const auto at = commits.front().find(R"("start_ms":)");
+  TEST_ASSERT(at != std::string::npos);
+  const auto start_ms = std::stoll(commits.front().substr(at + 11));
+  TEST_ASSERT(start_ms >= before_stop_ms - 20);
+  TEST_ASSERT(start_ms <= after_stop_ms + 20);
+}
+
+void TestContinuousRestartWhileWorkerBusy() {
+  MockAudioInputSource primary;
+  MockAudioInputSource* mic = nullptr;
+  std::atomic<int> sessions{0};
+  std::mutex post_mutex;
+  std::condition_variable post_cv;
+  std::atomic<bool> old_postprocess_entered{false};
+  bool release_old_postprocess = false;
+  int postprocess_calls = 0;
+  std::vector<std::string> commits;
+
+  LaneSupervisorOptions opts;
+  opts.load_config = [] { return MakeConfig(false); };
+  opts.client_is_running = [](std::string_view) { return true; };
+  opts.vad_model_path.clear();
+  opts.create_headless_capture = [&](std::string*) {
+    auto source = std::make_unique<MockAudioInputSource>();
+    mic = source.get();
+    return source;
+  };
+  opts.create_asr_session = [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
+                                const std::function<void()>&) {
+    ++sessions;
+    desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
+    return std::make_unique<FakeSession>("caption");
+  };
+  opts.run_postprocess = [&](const PostprocessRequest& req, const CoreConfig&,
+                             const std::function<void()>&, const std::atomic<bool>*) {
+    bool wait_for_release = false;
+    {
+      const std::scoped_lock lock(post_mutex);
+      if (++postprocess_calls == 1) {
+        old_postprocess_entered.store(true);
+        post_cv.notify_all();
+        wait_for_release = true;
+      }
+    }
+    if (wait_for_release) {
+      std::unique_lock<std::mutex> lock(post_mutex);
+      post_cv.wait(lock, [&] { return release_old_postprocess; });
+    }
+    RecognitionPipelineResult result;
+    result.payload.commitText = req.text;
+    return result;
+  };
+  opts.client_broadcast = [](std::string_view) {};
+  opts.client_send_to = [&](std::string_view id, std::string_view line) {
+    TEST_ASSERT(id == "captions");
+    if (line.find(R"("type":"committed")") != std::string_view::npos) {
+      commits.emplace_back(line);
+    }
+    return true;
+  };
+
+  LaneSupervisor supervisor(&primary, nullptr, nullptr, nullptr, std::move(opts));
+  const auto send = [&](std::string_view line) {
+    supervisor.EnqueueClientLine("captions", line);
+    supervisor.FlushDeferredActions();
+  };
+  constexpr auto start =
+      R"({"type":"start","ime":false,"continuous":true,"capture_device":"test"})";
+  const std::vector<int16_t> silence(19200, 0);
+  const std::vector<int16_t> voice(16000, 2048);
+
+  send(start);
+  TEST_ASSERT(mic && mic->IsRecording());
+  mic->PushSamples(voice);
+  mic->PushSamples(silence);
+  for (int i = 0; i < 200 && !old_postprocess_entered.load(); ++i) {
+    supervisor.FlushDeferredActions();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  {
+    const std::scoped_lock lock(post_mutex);
+    TEST_ASSERT(old_postprocess_entered.load());
+  }
+
+  // Cancel while the old worker is still unwinding, then immediately restart capture.
+  auto* old_mic = mic;
+  send(R"({"type":"cancel","ime":false})");
+  TEST_ASSERT(!old_mic->IsRecording());
+  send(start);
+  TEST_ASSERT(mic && mic != old_mic && mic->IsRecording());
+
+  // The new runner owns its own worker, so the new utterance commits without waiting
+  // for the cancelled worker to finish.
+  mic->PushSamples(voice);
+  mic->PushSamples(silence);
+  for (int i = 0; i < 200 && commits.empty(); ++i) {
+    supervisor.FlushDeferredActions();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  TEST_ASSERT(commits.size() == 1);
+  TEST_ASSERT(sessions == 2);
+  TEST_ASSERT(mic->IsRecording());
+
+  {
+    const std::scoped_lock lock(post_mutex);
+    release_old_postprocess = true;
+  }
+  post_cv.notify_all();
+  for (int i = 0; i < 50; ++i) {
+    supervisor.FlushDeferredActions();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  TEST_ASSERT(commits.size() == 1);
+  TEST_ASSERT(sessions == 2);
+  TEST_ASSERT(mic->IsRecording());
+}
+
+void TestExitedClientDefersBlockedLaneReclaim() {
+  class TrackedSource final : public MockAudioInputSource {
+  public:
+    explicit TrackedSource(std::atomic<bool>& destroyed) : destroyed_(destroyed) {}
+    TrackedSource(const TrackedSource&) = delete;
+    TrackedSource& operator=(const TrackedSource&) = delete;
+    TrackedSource(TrackedSource&&) = delete;
+    TrackedSource& operator=(TrackedSource&&) = delete;
+    ~TrackedSource() override { destroyed_.store(true); }
+
+  private:
+    std::atomic<bool>& destroyed_;
+  };
+
+  MockAudioInputSource primary;
+  MockAudioInputSource* mic = nullptr;
+  std::atomic<bool> destroyed{false};
+  std::atomic<int> sessions{0};
+  std::mutex post_mutex;
+  std::condition_variable post_cv;
+  std::atomic<bool> postprocess_entered{false};
+  bool release_postprocess = false;
+  int postprocess_calls = 0;
+  bool running = true;
+
+  LaneSupervisorOptions opts;
+  opts.load_config = [] { return MakeConfig(false); };
+  opts.client_is_running = [&](std::string_view) { return running; };
+  opts.vad_model_path.clear();
+  opts.create_headless_capture = [&](std::string*) {
+    auto source = std::make_unique<TrackedSource>(destroyed);
+    mic = source.get();
+    return source;
+  };
+  opts.create_asr_session = [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
+                                const std::function<void()>&) {
+    ++sessions;
+    desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
+    return std::make_unique<FakeSession>("caption");
+  };
+  opts.run_postprocess = [&](const PostprocessRequest& req, const CoreConfig&,
+                             const std::function<void()>&, const std::atomic<bool>*) {
+    std::unique_lock<std::mutex> lock(post_mutex);
+    if (++postprocess_calls == 1) {
+      postprocess_entered.store(true);
+      post_cv.notify_all();
+      post_cv.wait(lock, [&] { return release_postprocess; });
+    }
+    RecognitionPipelineResult result;
+    result.payload.commitText = req.text;
+    return result;
+  };
+  opts.client_broadcast = [](std::string_view) {};
+  opts.client_send_to = [](std::string_view, std::string_view) { return true; };
+
+  LaneSupervisor supervisor(&primary, nullptr, nullptr, nullptr, std::move(opts));
+  const auto send = [&](std::string_view line) {
+    supervisor.EnqueueClientLine("captions", line);
+    supervisor.FlushDeferredActions();
+  };
+  const std::vector<int16_t> silence(19200, 0);
+  const std::vector<int16_t> voice(16000, 2048);
+
+  send(R"({"type":"start","ime":false,"continuous":true,"capture_device":"test"})");
+  TEST_ASSERT(mic && mic->IsRecording());
+  mic->PushSamples(voice);
+  mic->PushSamples(silence);
+  for (int i = 0; i < 200 && !postprocess_entered.load(); ++i) {
+    supervisor.FlushDeferredActions();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  {
+    const std::scoped_lock lock(post_mutex);
+    TEST_ASSERT(postprocess_entered.load());
+  }
+
+  running = false;
+  supervisor.FlushDeferredActions();
+  TEST_ASSERT(!mic->IsRecording());
+  TEST_ASSERT(supervisor.HeadlessLaneCount() == 0);
+  TEST_ASSERT(!destroyed.load());
+
+  {
+    const std::scoped_lock lock(post_mutex);
+    release_postprocess = true;
+  }
+  post_cv.notify_all();
+  for (int i = 0; i < 200 && !destroyed.load(); ++i) {
+    supervisor.FlushDeferredActions();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  TEST_ASSERT(destroyed.load());
+}
+
 } // namespace
 
 int main() {
   std::printf("Running test_lane_supervisor...\n");
+  TestContinuousHeadless(AudioDeliveryMode::Buffered);
+  TestContinuousHeadless(AudioDeliveryMode::Chunked);
+  TestContinuousStopAppliesFirstBufferTimestamp();
+  TestContinuousRestartWhileWorkerBusy();
+  TestExitedClientDefersBlockedLaneReclaim();
   TestMultiLaneIsolationAndConcurrentEnqueue();
   TestTranscribeStreamAndAutoReclaim();
   TestImeStreamHandoff();

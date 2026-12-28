@@ -18,6 +18,7 @@ struct WireEnvelope {
   std::optional<std::string> mode;
   std::optional<std::string> selected_text;
   std::optional<std::string> capture_device;
+  bool continuous = false;
   std::optional<std::string> scene;
   std::optional<bool> commit_raw;
   std::optional<std::string> stage;
@@ -33,7 +34,7 @@ template <> struct glz::meta<vinput::client::WireEnvelope> {
   static constexpr auto value =
       object("type", &T::type, "ime", &T::ime, "mode", &T::mode, "selected_text", &T::selected_text,
              "capture_device", &T::capture_device, "scene", &T::scene, "commit_raw", &T::commit_raw,
-             "stage", &T::stage, "text", &T::text);
+             "stage", &T::stage, "text", &T::text, "continuous", &T::continuous);
 };
 
 namespace vinput::client {
@@ -55,6 +56,11 @@ void ClearError(std::string* error) {
 std::optional<ClientCommand> ParseStart(WireEnvelope& wire, std::string* error) {
   StartCommand cmd;
   cmd.ime = wire.ime.value_or(true);
+  cmd.continuous = wire.continuous;
+  if (cmd.continuous && cmd.ime) {
+    SetError(error, "continuous start requires ime=false");
+    return std::nullopt;
+  }
   cmd.mode = wire.mode.value_or("normal");
   if (cmd.mode != "normal" && cmd.mode != "command") {
     SetError(error, "start mode must be 'normal' or 'command', got: " + cmd.mode);

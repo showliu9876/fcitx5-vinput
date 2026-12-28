@@ -269,6 +269,9 @@ public:
   void AcceptWaveform(const float* samples, int32_t n) const {
     SherpaOnnxVoiceActivityDetectorAcceptWaveform(handle_, samples, n);
   }
+  [[nodiscard]] bool Detected() const {
+    return SherpaOnnxVoiceActivityDetectorDetected(handle_) != 0;
+  }
   void Reset() const { SherpaOnnxVoiceActivityDetectorReset(handle_); }
   void Flush() const { SherpaOnnxVoiceActivityDetectorFlush(handle_); }
   [[nodiscard]] bool Empty() const { return SherpaOnnxVoiceActivityDetectorEmpty(handle_) != 0; }

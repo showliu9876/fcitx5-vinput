@@ -122,6 +122,8 @@ void DispatchPollEvents(const pollfd* fds, DbusService& dbus,
     while (dbus.ProcessOnce()) {
       // process all pending messages
     }
+    // Apply IME pause/resume even if no capture callback is pending.
+    supervisor.FlushDeferredActions();
   }
 }
 

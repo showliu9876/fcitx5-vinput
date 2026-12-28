@@ -2,6 +2,7 @@
 
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -35,6 +36,10 @@ public:
   // Returns empty if no speech is detected.
   [[nodiscard]] std::vector<std::vector<float>> Segment(const std::vector<float>& samples,
                                                         int sample_rate);
+
+  // Continuous capture uses a dedicated detector and owns the original PCM.
+  [[nodiscard]] bool AcceptWindow(std::span<const float> samples);
+  void Reset();
 
   [[nodiscard]] bool Available() const;
 

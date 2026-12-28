@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "common/client/client_command.h"
+#include "common/client/client_event.h"
 #include "common/config/core_config_types.h"
 #include "common/dbus/dbus_interface.h"
 #include "common/utils/unique_fd.h"
@@ -152,6 +153,7 @@ private:
     bool first_partial_logged = false;
     bool preview_in_flight = false;
     std::optional<PendingStop> pending_stop;
+    std::optional<vinput::client::AudioTimeRange> audio_time;
     std::shared_ptr<vinput::daemon::asr::RecognitionSession> asr_session;
     vinput::daemon::asr::BackendDescriptor backend;
     std::string latest_final_text;

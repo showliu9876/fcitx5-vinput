@@ -48,7 +48,9 @@ public:
   [[nodiscard]] bool IsRecording() const override;
   [[nodiscard]] std::size_t DroppedSamples() const noexcept override;
   void ResetDropCounters() noexcept override;
+  [[nodiscard]] std::size_t TakeDroppedSamples() noexcept override;
   [[nodiscard]] std::optional<long> FirstBufferLatencyMs() const override;
+  [[nodiscard]] std::optional<int64_t> FirstBufferTimestampNs() const override;
 
 private:
   enum class PollOutcome : std::uint8_t { Readable, Aborted, Error };

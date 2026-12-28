@@ -4,6 +4,7 @@
 #include <glaze/core/common.hpp>
 #include <glaze/core/meta.hpp>
 #include <glaze/json/write.hpp>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -53,6 +54,8 @@ struct CommittedWire {
   std::string text;
   std::vector<CandidateWire> candidates;
   bool ime = true;
+  std::optional<int64_t> start_ms;
+  std::optional<int64_t> end_ms;
 };
 
 } // namespace
@@ -77,7 +80,8 @@ template <> struct glz::meta<vinput::client::CandidateWire> {
 template <> struct glz::meta<vinput::client::CommittedWire> {
   using T = vinput::client::CommittedWire;
   static constexpr auto value =
-      object("type", &T::type, "text", &T::text, "candidates", &T::candidates, "ime", &T::ime);
+      object("type", &T::type, "text", &T::text, "candidates", &T::candidates, "ime", &T::ime,
+             "start_ms", &T::start_ms, "end_ms", &T::end_ms);
 };
 
 namespace vinput::client {
@@ -104,8 +108,13 @@ std::string SerializePartialEvent(std::string_view text, bool ime) {
   return out;
 }
 
-std::string SerializeCommittedEvent(const vinput::result::Payload& payload, bool ime) {
+std::string SerializeCommittedEvent(const vinput::result::Payload& payload, bool ime,
+                                    std::optional<AudioTimeRange> audio) {
   CommittedWire wire;
+  if (audio) {
+    wire.start_ms = audio->start_ms;
+    wire.end_ms = audio->end_ms;
+  }
   wire.text = SanitizeText(payload.commitText);
   wire.ime = ime;
   wire.candidates.reserve(payload.candidates.size());

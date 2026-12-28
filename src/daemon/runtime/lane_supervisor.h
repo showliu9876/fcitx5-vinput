@@ -11,6 +11,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "common/client/client_command.h"
 #include "common/dbus/dbus_interface.h"
@@ -19,6 +20,7 @@
 #include "daemon/asr/runtime/recognition_session_manager.h"
 #include "daemon/audio/audio_input_source.h"
 #include "daemon/audio/output_ducker.h"
+#include "daemon/runtime/continuous_caption_runner.h"
 #include "daemon/runtime/dbus_service.h"
 #include "daemon/runtime/lane_event_sink.h"
 #include "daemon/runtime/recognition_pipeline.h"
@@ -40,6 +42,8 @@ struct LaneSupervisorOptions {
   ClientSendToFn client_send_to;
   std::shared_ptr<vinput::daemon::audio::VolumeControlAdapter> volume_adapter;
   std::chrono::milliseconds first_buffer_ready_timeout{1500};
+  std::string vad_model_path = VINPUT_VAD_MODEL_PATH;
+  std::function<bool(std::string_view)> client_is_running = nullptr;
 };
 
 // Owns and coordinates the primary IME SessionLane, per-client headless SessionLanes,
@@ -114,7 +118,19 @@ private:
                              const vinput::client::ClientCommand& command);
   static void DispatchCommandToLane(SessionLane& lane,
                                     const vinput::client::ClientCommand& command);
-  SessionLane* GetOrCreateHeadlessLane(std::string_view client_id);
+  ManagedLane* GetOrCreateHeadlessLane(std::string_view client_id);
+  bool DispatchContinuousCommand(std::string_view client_id,
+                                 const vinput::client::ClientCommand& command);
+  bool HandleContinuousInject(std::string_view client_id,
+                              const vinput::client::InjectCommand& inject) const;
+  bool CanStartContinuousRunner(std::string_view client_id);
+  void StartContinuousRunner(std::string_view client_id,
+                             const vinput::client::StartCommand& command);
+  void PollContinuousRunners();
+  void RetireContinuousRunner(
+      std::map<std::string, std::unique_ptr<ContinuousCaptionRunner>, std::less<>>::iterator it);
+  void ReapRetiredContinuousRunners();
+  void ShutdownContinuousRunners();
   void ReclaimIdleStreamLanes();
 
   DbusService* dbus_ = nullptr;
@@ -130,6 +146,8 @@ private:
   std::unique_ptr<SessionLane> primary_lane_;
 
   std::map<std::string, std::unique_ptr<ManagedLane>, std::less<>> headless_lanes_;
+  std::map<std::string, std::unique_ptr<ContinuousCaptionRunner>, std::less<>> continuous_runners_;
+  std::vector<std::unique_ptr<ContinuousCaptionRunner>> retired_continuous_runners_;
   std::map<std::string, std::unique_ptr<ManagedLane>, std::less<>> stream_lanes_;
 
   std::mutex command_mutex_;

@@ -20,9 +20,11 @@
 
 #include "common/asr/recognition_result.h"
 #include "common/client/client_command.h"
+#include "common/client/client_event.h"
 #include "common/config/core_config_types.h"
 #include "common/dbus/dbus_interface.h"
 #include "common/notify/notification_bridge.h"
+#include "common/utils/time_utils.h"
 
 #include "daemon/asr/runtime/recognition_contract.h"
 #include "daemon/audio/audio_input_source.h"
@@ -70,9 +72,16 @@ public:
     partials_.emplace_back(std::string(text), ime);
   }
 
-  void OnRecognitionResult(const vinput::result::Payload& payload, bool ime) override {
+  void OnRecognitionResult(const vinput::result::Payload& payload, bool ime,
+                           std::optional<vinput::client::AudioTimeRange> audio) override {
     const std::scoped_lock lock(mutex_);
+    last_audio_ = audio;
     results_.emplace_back(payload, ime);
+  }
+
+  [[nodiscard]] std::optional<vinput::client::AudioTimeRange> LastAudio() const {
+    const std::scoped_lock lock(mutex_);
+    return last_audio_;
   }
 
   void OnNotification(const vinput::notify::Notification& notification) override {
@@ -111,6 +120,7 @@ private:
   std::vector<std::pair<vinput::dbus::Status, bool>> statuses_;
   std::vector<std::pair<std::string, bool>> partials_;
   std::vector<std::pair<vinput::result::Payload, bool>> results_;
+  std::optional<vinput::client::AudioTimeRange> last_audio_;
   std::vector<vinput::notify::Notification> notifications_;
 };
 
@@ -270,6 +280,7 @@ void TestReadinessGatingAndSampleOrdering() {
   TEST_ASSERT(lane.CurrentPhase() == LanePhase::Starting);
   TEST_ASSERT(lane.GetStatus() == vinput::dbus::kStatusStarting);
 
+  const auto before_audio = vinput::time::CurrentUnixTimestampMs();
   // Push 801 tagged samples while ASR session creation is still blocked.
   std::vector<int16_t> startup(801);
   for (std::size_t i = 0; i < startup.size(); ++i) {
@@ -326,6 +337,9 @@ void TestReadinessGatingAndSampleOrdering() {
 
   const std::scoped_lock lock(session_state->mutex);
   TEST_ASSERT(session_state->finished);
+  const auto audio = sink.LastAudio();
+  TEST_ASSERT(audio && audio->start_ms >= before_audio - 1);
+  TEST_ASSERT(audio && audio->end_ms - audio->start_ms == 8650 / 16);
   TEST_ASSERT(session_state->received_pcm.size() == 8650);
   for (std::size_t i = 0; i < 8650; ++i) {
     TEST_ASSERT(session_state->received_pcm[i] == static_cast<int16_t>(i + 1));
@@ -374,6 +388,8 @@ void TestFastReleaseBeforeFirstBuffer() {
   TEST_ASSERT(sink.HasStatus(vinput::dbus::Status::Stopping));
   TEST_ASSERT(sink.HasStatus(vinput::dbus::Status::Inferring));
   TEST_ASSERT(sink.Results().size() == 1);
+  const auto audio = sink.LastAudio();
+  TEST_ASSERT(audio && audio->end_ms - audio->start_ms == 8500 / 16);
 }
 
 void TestReadinessTimeoutFallback() {
@@ -418,6 +434,55 @@ void TestReadinessTimeoutFallback() {
   TEST_ASSERT(lane.Cancel(true, false).ok);
   TEST_ASSERT(!source.IsRecording());
   TEST_ASSERT(lane.IsIdle());
+}
+
+void TestStopUsesFirstBufferTimestampAfterReadinessTimeout() {
+  MockAudioInputSource source(15, 16000);
+  RecordingSink sink;
+  auto session_state = std::make_shared<ScriptedSession::SharedState>();
+
+  SessionLaneDependencies deps{
+      .audio_source = &source,
+      .event_sink = &sink,
+      .load_config = [] { return MakeTestConfig(); },
+      .create_asr_session =
+          [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
+              const std::function<void()>&) {
+            desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
+            return std::make_unique<ScriptedSession>(session_state);
+          },
+      .run_postprocess =
+          [](const PostprocessRequest& req, const CoreConfig&, const std::function<void()>&,
+             const std::atomic<bool>*) {
+            RecognitionPipelineResult res;
+            res.payload.commitText = req.text;
+            return res;
+          },
+      .warn_on_clipped_head = false,
+      .first_buffer_ready_timeout = std::chrono::milliseconds(25),
+  };
+
+  SessionLane lane(std::move(deps));
+  TEST_ASSERT(lane.Start(true, false).ok);
+  for (int i = 0; i < 50 && lane.CurrentPhase() != LanePhase::Recording; ++i) {
+    lane.ProcessPendingEvents();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  TEST_ASSERT(lane.CurrentPhase() == LanePhase::Recording);
+
+  std::this_thread::sleep_for(std::chrono::milliseconds(60));
+  const auto push_ms = vinput::time::CurrentUnixTimestampMs();
+  source.PushSamples(std::vector<int16_t>(8500, 0));
+  std::this_thread::sleep_for(std::chrono::milliseconds(60));
+  // Stop before the first-buffer event is pumped; the timestamp must still come from capture.
+  TEST_ASSERT(lane.Stop(true, "").ok);
+  PumpUntilIdle(lane);
+
+  TEST_ASSERT(lane.IsIdle());
+  const auto audio = sink.LastAudio();
+  TEST_ASSERT(audio && audio->end_ms - audio->start_ms == 8500 / 16);
+  TEST_ASSERT(audio && audio->start_ms >= push_ms - 20);
+  TEST_ASSERT(audio && audio->start_ms <= push_ms + 20);
 }
 
 void TestClippedHeadWarningAndShortDiscardFeedback() {
@@ -593,6 +658,7 @@ void TestInjectTextConcurrencyAndPostprocessCancel() {
   TEST_ASSERT(lane.IsIdle());
   TEST_ASSERT(sink.Results().size() == 1);
   TEST_ASSERT(sink.Results()[0].first.commitText == "raw text");
+  TEST_ASSERT(!sink.LastAudio().has_value());
 }
 
 void TestStreamErrorAndShutdownInterrupt() {
@@ -751,7 +817,11 @@ void TestStreamingPushFailureDoesNotDeadlockConsumerLock() {
     [[nodiscard]] bool IsRecording() const override { return recording_; }
     [[nodiscard]] std::size_t DroppedSamples() const noexcept override { return 0; }
     void ResetDropCounters() noexcept override {}
+    [[nodiscard]] std::size_t TakeDroppedSamples() noexcept override { return 0; }
     [[nodiscard]] std::optional<long> FirstBufferLatencyMs() const override { return 1; }
+    [[nodiscard]] std::optional<int64_t> FirstBufferTimestampNs() const override {
+      return std::nullopt;
+    }
 
     void QueueSamples(std::vector<int16_t> pcm) { pending_ = std::move(pcm); }
 
@@ -1407,6 +1477,7 @@ int main() {
   TestReadinessGatingAndSampleOrdering();
   TestFastReleaseBeforeFirstBuffer();
   TestReadinessTimeoutFallback();
+  TestStopUsesFirstBufferTimestampAfterReadinessTimeout();
   TestClippedHeadWarningAndShortDiscardFeedback();
   TestCancelImmediateStartAndDuckerIsolation();
   TestInjectTextConcurrencyAndPostprocessCancel();

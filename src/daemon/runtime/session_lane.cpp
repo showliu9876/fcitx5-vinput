@@ -26,6 +26,7 @@
 
 #include "common/asr/recognition_result.h"
 #include "common/client/client_command.h"
+#include "common/client/client_event.h"
 #include "common/config/core_config_types.h"
 #include "common/dbus/dbus_interface.h"
 #include "common/i18n.h"
@@ -39,6 +40,7 @@
 #include "daemon/notify/desktop_notification_sender.h"
 #include "daemon/runtime/audio_recording_buffer.h"
 #include "daemon/runtime/dbus_service.h"
+#include "daemon/runtime/recognition_order_helpers.h"
 #include "daemon/runtime/recognition_pipeline.h"
 
 namespace vinput::daemon::runtime {
@@ -56,76 +58,6 @@ long DeltaMs(const std::optional<SessionLane::TimePoint>& origin,
     return -1;
   }
   return static_cast<long>(vinput::time::MillisecondsBetween(*origin, *target));
-}
-
-void CollectFinishEvents(const std::vector<vinput::daemon::asr::RecognitionEvent>& events,
-                         std::string& final_text, std::string& error_out, bool& ok) {
-  for (const auto& event : events) {
-    switch (event.kind) {
-    case vinput::daemon::asr::RecognitionEventKind::PartialText:
-    case vinput::daemon::asr::RecognitionEventKind::Completed:
-      break;
-    case vinput::daemon::asr::RecognitionEventKind::FinalText:
-      final_text = event.text;
-      break;
-    case vinput::daemon::asr::RecognitionEventKind::Error:
-      ok = false;
-      if (!event.error.empty()) {
-        error_out = event.error;
-      }
-      break;
-    }
-  }
-}
-
-bool PushBufferedNormalizedPcm(vinput::daemon::asr::RecognitionSession& session,
-                               std::vector<int16_t>& pcm, std::string* error_out) {
-  std::vector<float> float_samples(pcm.size());
-  for (std::size_t i = 0; i < pcm.size(); ++i) {
-    float_samples[i] = static_cast<float>(pcm[i]) / 32768.0F;
-  }
-  pcm.clear();
-  pcm.shrink_to_fit();
-  vinput::audio::PeakNormalize(float_samples);
-  return session.PushAudio(float_samples, error_out);
-}
-
-bool PushChunkedPcm(vinput::daemon::asr::RecognitionSession& session, std::vector<int16_t>& pcm,
-                    std::string* error_out) {
-  const std::span<const int16_t> all(pcm);
-  for (std::size_t offset = 0; offset < all.size();
-       offset += AudioRecordingBuffer::kStreamingChunkSamples) {
-    const std::size_t count =
-        std::min(AudioRecordingBuffer::kStreamingChunkSamples, all.size() - offset);
-    if (!session.PushAudio(all.subspan(offset, count), error_out)) {
-      pcm.clear();
-      return false;
-    }
-  }
-  pcm.clear();
-  return true;
-}
-
-bool PushOrderPcm(vinput::daemon::asr::RecognitionSession& session, std::vector<int16_t>& pcm,
-                  vinput::daemon::asr::AudioDeliveryMode mode, bool normalize_audio,
-                  std::string* error_out) {
-  if (pcm.empty()) {
-    return true;
-  }
-  std::string push_error;
-  bool pushed = false;
-  if (normalize_audio && mode == vinput::daemon::asr::AudioDeliveryMode::Buffered) {
-    pushed = PushBufferedNormalizedPcm(session, pcm, &push_error);
-  } else if (mode == vinput::daemon::asr::AudioDeliveryMode::Chunked) {
-    pushed = PushChunkedPcm(session, pcm, &push_error);
-  } else {
-    pushed = session.PushAudio(pcm, &push_error);
-    pcm.clear();
-  }
-  if (!pushed && error_out != nullptr) {
-    *error_out = push_error.empty() ? _("Failed to push audio chunk.") : std::move(push_error);
-  }
-  return pushed;
 }
 
 } // namespace
@@ -378,7 +310,7 @@ DbusService::MethodResult SessionLane::InjectText(bool ime, vinput::client::Inje
     payload.commitText = text;
     payload.candidates = {{.text = text, .source = vinput::result::kSourceRaw}};
     if (deps_.event_sink != nullptr) {
-      deps_.event_sink->OnRecognitionResult(payload, ime);
+      deps_.event_sink->OnRecognitionResult(payload, ime, std::nullopt);
     }
     return DbusService::MethodResult::Success();
   }
@@ -677,18 +609,16 @@ void SessionLane::HandleWorkerCompleted(WorkerCompletedEvent& ev) {
             vinput::daemon::notify::MakeDaemonErrorNotification(error));
       }
     }
-    deps_.event_sink->OnRecognitionResult(result.payload, attempt_.ime);
+    deps_.event_sink->OnRecognitionResult(result.payload, attempt_.ime, attempt_.audio_time);
   }
 
   TransitionToIdle(true);
 }
 
 void SessionLane::DrainIncomingAudio() {
-  auto* source = ActiveAudioSource();
-  if (source == nullptr) {
-    return;
+  if (auto* source = ActiveAudioSource()) {
+    source->DrainAvailable([this](std::span<const int16_t> pcm) { HandleIncomingPcm(pcm); });
   }
-  source->DrainAvailable([this](std::span<const int16_t> pcm) { HandleIncomingPcm(pcm); });
   if (phase_ == LanePhase::Recording) {
     if (!UsesBufferedDelivery(attempt_.backend)) {
       FlushStreamingChunks();
@@ -892,11 +822,16 @@ std::size_t SessionLane::DrainTailOnStop() {
   if (source == nullptr) {
     return 0;
   }
+  const auto tail = source->StopAndDrain();
   const std::size_t dropped_samples = source->DroppedSamples();
   if (dropped_samples > 0) {
     VLOG_WARN("capture audio queue dropped {} samples due to overflow", dropped_samples);
   }
-  const auto tail = source->StopAndDrain();
+  if (!attempt_.first_buffer_at.has_value()) {
+    if (const auto first_ns = source->FirstBufferTimestampNs(); first_ns && *first_ns > 0) {
+      attempt_.first_buffer_at = TimePoint(std::chrono::nanoseconds(*first_ns));
+    }
+  }
   if (tail.empty()) {
     return dropped_samples;
   }
@@ -922,6 +857,18 @@ void SessionLane::FinishCaptureAndSubmitOrDiscard() {
   }
 
   const std::size_t total_samples = audio_buffer_.TotalSampleCount();
+  if (!attempt_.audio_time) {
+    // Stop may precede the first buffer while ASR is starting. Use captured
+    // samples for the duration, including the tail drained after the request.
+    const auto now = Clock::now();
+    const auto start =
+        attempt_.first_buffer_at.value_or(attempt_.connect_returned_at.value_or(now));
+    const auto start_ms =
+        vinput::time::CurrentUnixTimestampMs() - vinput::time::MillisecondsBetween(start, now);
+    attempt_.audio_time = vinput::client::AudioTimeRange{
+        .start_ms = start_ms,
+        .end_ms = start_ms + static_cast<int64_t>((total_samples + dropped_samples) / 16)};
+  }
   LogHeadGapMetrics(total_samples, dropped_samples);
 
   if (total_samples < vinput::daemon::asr::kMinSamplesForRecognition) {
@@ -1313,10 +1260,14 @@ void SessionLane::Shutdown() {
     worker_.join();
   }
 
+  // Swap out inbox under lock so destroying queued AsyncRecognitionSession instances
+  // never re-enters inbox_mutex_ via their cancellation wake callbacks.
+  std::deque<InboxEvent> discarded_inbox;
   {
     const std::scoped_lock lock(inbox_mutex_);
-    inbox_.clear();
+    discarded_inbox.swap(inbox_);
   }
+  discarded_inbox.clear();
   retired_sessions_.clear();
   audio_buffer_.Clear();
   attempt_ = ActiveAttempt{};

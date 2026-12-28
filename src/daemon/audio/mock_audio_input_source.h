@@ -92,6 +92,10 @@ public:
     dropped_samples_.store(0, std::memory_order_relaxed);
   }
 
+  [[nodiscard]] std::size_t TakeDroppedSamples() noexcept override {
+    return dropped_samples_.exchange(0, std::memory_order_relaxed);
+  }
+
   void SetNotifyFd(int fd) noexcept override { notify_fd_.store(fd, std::memory_order_release); }
 
   void SetSimulatedLatencyMs(std::optional<long> latency_ms) {
@@ -105,6 +109,14 @@ public:
       return simulated_latency_ms_;
     }
     return vinput::time::ElapsedMsFromNs(recording_armed_ns_, first_buffer_ns_);
+  }
+
+  [[nodiscard]] std::optional<int64_t> FirstBufferTimestampNs() const override {
+    const std::scoped_lock lock(mutex_);
+    if (first_buffer_ns_ <= 0) {
+      return std::nullopt;
+    }
+    return first_buffer_ns_;
   }
 
   // --- Test Injection APIs ---

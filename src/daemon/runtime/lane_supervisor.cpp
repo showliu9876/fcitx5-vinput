@@ -8,9 +8,11 @@
 #include <deque>
 #include <fmt/printf.h>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <sys/eventfd.h>
@@ -37,6 +39,7 @@
 #include "daemon/audio/fd_stream_audio_source.h"
 #include "daemon/audio/output_ducker.h"
 #include "daemon/notify/desktop_notification_sender.h"
+#include "daemon/runtime/continuous_caption_runner.h"
 #include "daemon/runtime/dbus_service.h"
 #include "daemon/runtime/lane_event_sink.h"
 #include "daemon/runtime/recognition_pipeline.h"
@@ -87,9 +90,10 @@ public:
     }
   }
 
-  void OnRecognitionResult(const vinput::result::Payload& payload, bool ime) override {
+  void OnRecognitionResult(const vinput::result::Payload& payload, bool ime,
+                           std::optional<vinput::client::AudioTimeRange> audio) override {
     if (!payload.commitText.empty() && send_to_) {
-      send_to_(client_id_, vinput::client::SerializeCommittedEvent(payload, ime));
+      send_to_(client_id_, vinput::client::SerializeCommittedEvent(payload, ime, audio));
     }
   }
 
@@ -125,10 +129,11 @@ public:
                            vinput::client::SerializePartialEvent(text, ime));
   }
 
-  void OnRecognitionResult(const vinput::result::Payload& payload, bool ime) override {
+  void OnRecognitionResult(const vinput::result::Payload& payload, bool ime,
+                           std::optional<vinput::client::AudioTimeRange> audio) override {
     if (!payload.commitText.empty()) {
       EmitStreamLineToCaller(Dbus(), send_to_, client_id_,
-                             vinput::client::SerializeCommittedEvent(payload, ime));
+                             vinput::client::SerializeCommittedEvent(payload, ime, audio));
     }
   }
 
@@ -176,6 +181,9 @@ void PopulateDefaultOptions(LaneSupervisorOptions& options,
   }
   if (!options.create_headless_capture) {
     options.create_headless_capture = CreateDefaultAudioCapture;
+  }
+  if (!options.client_is_running) {
+    options.client_is_running = vinput::client::IsRunning;
   }
   if (!options.client_broadcast) {
     options.client_broadcast = [](std::string_view line) { vinput::client::Broadcast(line); };
@@ -253,14 +261,15 @@ public:
     MirrorToStream(line);
   }
 
-  void OnRecognitionResult(const vinput::result::Payload& payload, bool ime) override {
+  void OnRecognitionResult(const vinput::result::Payload& payload, bool ime,
+                           std::optional<vinput::client::AudioTimeRange> audio) override {
     if (ime && dbus_ != nullptr) {
       dbus_->EmitRecognitionResult(vinput::result::Serialize(payload));
     }
     if (payload.commitText.empty()) {
       return;
     }
-    const std::string line = vinput::client::SerializeCommittedEvent(payload, ime);
+    const std::string line = vinput::client::SerializeCommittedEvent(payload, ime, audio);
     if (broadcast_) {
       broadcast_(line);
     }
@@ -560,6 +569,10 @@ void LaneSupervisor::DispatchClientCommand(std::string_view client_id,
                                            const vinput::client::ClientCommand& command) {
   const bool is_ime = std::visit([](const auto& cmd) { return cmd.ime; }, command);
   if (is_ime || client_id.empty()) {
+    if (const auto* start = std::get_if<vinput::client::StartCommand>(&command);
+        start != nullptr && start->continuous) {
+      return;
+    }
     // Stateless injections belong to the desktop, never to a pipe's private StreamEvent feed.
     const auto* inject = std::get_if<vinput::client::InjectCommand>(&command);
     if (inject != nullptr && SessionLane::IsImmediateInject(inject->stage, inject->scene)) {
@@ -571,18 +584,21 @@ void LaneSupervisor::DispatchClientCommand(std::string_view client_id,
     return;
   }
 
-  SessionLane* lane = GetOrCreateHeadlessLane(client_id);
-  if (lane != nullptr) {
-    DispatchCommandToLane(*lane, command);
+  if (DispatchContinuousCommand(client_id, command)) {
+    return;
+  }
+
+  if (auto* managed = GetOrCreateHeadlessLane(client_id)) {
+    DispatchCommandToLane(*managed->lane, command);
   }
 }
 
-SessionLane* LaneSupervisor::GetOrCreateHeadlessLane(std::string_view client_id) {
+LaneSupervisor::ManagedLane* LaneSupervisor::GetOrCreateHeadlessLane(std::string_view client_id) {
   if (shutting_down_.load(std::memory_order_acquire) || client_id.empty()) {
     return nullptr;
   }
   if (const auto it = headless_lanes_.find(client_id); it != headless_lanes_.end()) {
-    return it->second->lane.get();
+    return it->second.get();
   }
 
   const std::string key(client_id);
@@ -601,7 +617,171 @@ SessionLane* LaneSupervisor::GetOrCreateHeadlessLane(std::string_view client_id)
   managed->lane = std::make_unique<SessionLane>(
       MakeLaneDependencies(managed->owned_capture.get(), managed->sink.get(),
                            /*ducker=*/nullptr, /*warn_on_clipped_head=*/true));
-  return headless_lanes_.emplace(key, std::move(managed)).first->second->lane.get();
+  return headless_lanes_.emplace(key, std::move(managed)).first->second.get();
+}
+
+bool LaneSupervisor::DispatchContinuousCommand(std::string_view client_id,
+                                               const vinput::client::ClientCommand& command) {
+  if (const auto* start = std::get_if<vinput::client::StartCommand>(&command);
+      start != nullptr && start->continuous) {
+    StartContinuousRunner(client_id, *start);
+    return true;
+  }
+  const auto it = continuous_runners_.find(client_id);
+  if (it == continuous_runners_.end()) {
+    return false;
+  }
+  if (const auto* stop = std::get_if<vinput::client::StopCommand>(&command)) {
+    it->second->RequestStop(stop->scene);
+    return true;
+  }
+  if (std::holds_alternative<vinput::client::CancelCommand>(command)) {
+    RetireContinuousRunner(it);
+    if (const auto headless = headless_lanes_.find(client_id);
+        headless != headless_lanes_.end() && headless->second && headless->second->lane) {
+      DispatchCommandToLane(*headless->second->lane, command);
+    }
+    return true;
+  }
+  if (const auto* inject = std::get_if<vinput::client::InjectCommand>(&command)) {
+    return HandleContinuousInject(client_id, *inject);
+  }
+  return true;
+}
+
+bool LaneSupervisor::HandleContinuousInject(std::string_view client_id,
+                                            const vinput::client::InjectCommand& inject) const {
+  if (!SessionLane::IsImmediateInject(inject.stage, inject.scene)) {
+    return false;
+  }
+  if (!options_.client_send_to) {
+    return true;
+  }
+  if (inject.stage == vinput::client::InjectStage::Partial) {
+    options_.client_send_to(client_id, vinput::client::SerializePartialEvent(inject.text, false));
+    return true;
+  }
+  if (inject.text.empty()) {
+    return true;
+  }
+  vinput::result::Payload payload;
+  payload.commitText = inject.text;
+  payload.candidates = {
+      {.text = inject.text, .source = vinput::result::kSourceRaw},
+  };
+  options_.client_send_to(
+      client_id, vinput::client::SerializeCommittedEvent(payload, /*ime=*/false, std::nullopt));
+  return true;
+}
+
+bool LaneSupervisor::CanStartContinuousRunner(std::string_view client_id) {
+  if (shutting_down_.load(std::memory_order_acquire) || client_id.empty()) {
+    return false;
+  }
+  const auto existing = continuous_runners_.find(client_id);
+  if (existing == continuous_runners_.end()) {
+    return true;
+  }
+  if (!existing->second || !existing->second->IsStopped() || !existing->second->HasFinished()) {
+    return false;
+  }
+  existing->second->Poll();
+  continuous_runners_.erase(existing);
+  return true;
+}
+
+void LaneSupervisor::StartContinuousRunner(std::string_view client_id,
+                                           const vinput::client::StartCommand& command) {
+  if (!CanStartContinuousRunner(client_id)) {
+    VLOG_WARN("continuous start ignored for '{}': previous runner is still active", client_id);
+    return;
+  }
+  if (const auto it = headless_lanes_.find(client_id); it != headless_lanes_.end() && it->second &&
+                                                       it->second->lane &&
+                                                       !it->second->lane->IsIdle()) {
+    VLOG_WARN("continuous start ignored for '{}': headless lane is still busy", client_id);
+    return;
+  }
+
+  const std::string key(client_id);
+  std::string cap_err;
+  auto capture =
+      options_.create_headless_capture ? options_.create_headless_capture(&cap_err) : nullptr;
+  if (!capture) {
+    VLOG_ERROR("failed to start audio capture for continuous lane '{}': {}", key, cap_err);
+    return;
+  }
+  capture->SetNotifyFd(notify_fd_.Get());
+
+  auto runner = std::make_unique<ContinuousCaptionRunner>(ContinuousCaptionDependencies{
+      .capture = std::move(capture),
+      .load_config = options_.load_config,
+      .create_asr_session = options_.create_asr_session,
+      .run_postprocess = options_.run_postprocess,
+      .vad_model_path = options_.vad_model_path,
+      .on_result =
+          [key, send = options_.client_send_to](const vinput::result::Payload& payload,
+                                                const vinput::client::AudioTimeRange& audio) {
+            if (send && !payload.commitText.empty()) {
+              send(key, vinput::client::SerializeCommittedEvent(payload, /*ime=*/false, audio));
+            }
+          },
+      .on_status =
+          [key, send = options_.client_send_to](vinput::dbus::Status status) {
+            if (send) {
+              send(key, vinput::client::SerializeStatusEvent(vinput::dbus::StatusToString(status),
+                                                             /*ime=*/false));
+            }
+          },
+      .on_notification =
+          [dbus = dbus_](const vinput::notify::Notification& notification) {
+            if (dbus != nullptr) {
+              dbus->EmitDesktopNotification(notification);
+            }
+          },
+      .wake_owner = [fd = notify_fd_.Get()] { vinput::file::SignalEventFd(fd); },
+  });
+
+  if (runner->Start(command, /*start_paused=*/!primary_lane_->IsIdle())) {
+    continuous_runners_.emplace(key, std::move(runner));
+  }
+}
+
+void LaneSupervisor::RetireContinuousRunner(
+    std::map<std::string, std::unique_ptr<ContinuousCaptionRunner>, std::less<>>::iterator it) {
+  auto runner = std::move(it->second);
+  continuous_runners_.erase(it);
+  if (runner) {
+    runner->RequestCancel();
+    retired_continuous_runners_.push_back(std::move(runner));
+  }
+}
+
+void LaneSupervisor::PollContinuousRunners() {
+  const bool ime_active = !primary_lane_->IsIdle();
+  for (auto it = continuous_runners_.begin(); it != continuous_runners_.end();) {
+    if (!options_.client_is_running(it->first)) {
+      auto next = std::next(it);
+      RetireContinuousRunner(it);
+      it = next;
+      continue;
+    }
+    auto& runner = *it->second;
+    runner.SetPaused(ime_active);
+    const bool finished = runner.HasFinished();
+    runner.Poll();
+    if (runner.IsStopped() && finished) {
+      it = continuous_runners_.erase(it);
+      continue;
+    }
+    ++it;
+  }
+  ReapRetiredContinuousRunners();
+}
+
+void LaneSupervisor::ReapRetiredContinuousRunners() {
+  std::erase_if(retired_continuous_runners_,
+                [](const auto& runner) { return !runner || runner->HasFinished(); });
 }
 
 void LaneSupervisor::ReclaimIdleStreamLanes() {
@@ -621,6 +801,7 @@ void LaneSupervisor::FlushDeferredActions() {
   DrainClientCommands();
 
   primary_lane_->ProcessPendingEvents();
+  PollContinuousRunners();
   for (const auto& [id, managed] : headless_lanes_) {
     (void)id;
     if (managed && managed->lane) {
@@ -634,6 +815,7 @@ void LaneSupervisor::FlushDeferredActions() {
     }
   }
 
+  ReapRetiredContinuousRunners();
   ReclaimIdleStreamLanes();
 }
 
@@ -653,6 +835,9 @@ void LaneSupervisor::ReclaimLane(std::string_view client_id) {
     primary_lane_->AbortActiveAttempt();
     primary_sink_->ClearStream();
     return;
+  }
+  if (const auto it = continuous_runners_.find(client_id); it != continuous_runners_.end()) {
+    RetireContinuousRunner(it);
   }
   if (const auto it = headless_lanes_.find(client_id); it != headless_lanes_.end()) {
     if (it->second && it->second->lane) {
@@ -690,6 +875,8 @@ void LaneSupervisor::Shutdown() {
   }
   headless_lanes_.clear();
 
+  ShutdownContinuousRunners();
+
   if (primary_sink_) {
     primary_sink_->ClearStream();
   }
@@ -698,8 +885,25 @@ void LaneSupervisor::Shutdown() {
   }
 }
 
+void LaneSupervisor::ShutdownContinuousRunners() {
+  for (auto& [id, runner] : continuous_runners_) {
+    (void)id;
+    if (runner) {
+      runner->Shutdown();
+    }
+  }
+  continuous_runners_.clear();
+
+  for (auto& runner : retired_continuous_runners_) {
+    if (runner) {
+      runner->Shutdown();
+    }
+  }
+  retired_continuous_runners_.clear();
+}
+
 std::size_t LaneSupervisor::HeadlessLaneCount() const noexcept {
-  return headless_lanes_.size();
+  return headless_lanes_.size() + continuous_runners_.size();
 }
 
 std::size_t LaneSupervisor::StreamLaneCount() const noexcept {
@@ -707,6 +911,10 @@ std::size_t LaneSupervisor::StreamLaneCount() const noexcept {
 }
 
 std::string LaneSupervisor::GetHeadlessLaneStatus(std::string_view client_id) const {
+  if (const auto it = continuous_runners_.find(client_id);
+      it != continuous_runners_.end() && it->second) {
+    return it->second->GetStatus();
+  }
   if (const auto it = headless_lanes_.find(client_id);
       it != headless_lanes_.end() && it->second && it->second->lane) {
     return it->second->lane->GetStatus();

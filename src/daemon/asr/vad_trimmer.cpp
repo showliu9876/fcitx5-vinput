@@ -7,6 +7,7 @@
 #include <fmt/printf.h>
 #include <mutex>
 #include <sherpa-onnx/c-api/c-api.h>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -183,6 +184,25 @@ std::vector<std::vector<float>> VadTrimmer::Segment(const std::vector<float>& sa
   VLOG_DEBUG("VAD segmented {} samples into {} raw, {} coalesced speech segments", total_n,
              detected.size(), final_segments.size());
   return final_segments;
+}
+
+bool VadTrimmer::AcceptWindow(std::span<const float> samples) {
+  const std::scoped_lock lock(mutex_);
+  if (!vad_) {
+    return false;
+  }
+  vad_->AcceptWaveform(samples.data(), static_cast<int32_t>(samples.size()));
+  while (!vad_->Empty()) {
+    vad_->Pop();
+  }
+  return vad_->Detected();
+}
+
+void VadTrimmer::Reset() {
+  const std::scoped_lock lock(mutex_);
+  if (vad_) {
+    vad_->Reset();
+  }
 }
 
 bool VadTrimmer::Available() const {

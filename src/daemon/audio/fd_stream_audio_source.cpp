@@ -397,9 +397,21 @@ void FdStreamAudioSource::ResetDropCounters() noexcept {
   dropped_samples_.store(0, std::memory_order_relaxed);
 }
 
+std::size_t FdStreamAudioSource::TakeDroppedSamples() noexcept {
+  return dropped_samples_.exchange(0, std::memory_order_relaxed);
+}
+
 std::optional<long> FdStreamAudioSource::FirstBufferLatencyMs() const {
   return vinput::time::ElapsedMsFromNs(recording_armed_ns_.load(std::memory_order_acquire),
                                        first_buffer_ns_.load(std::memory_order_acquire));
+}
+
+std::optional<int64_t> FdStreamAudioSource::FirstBufferTimestampNs() const {
+  const int64_t ns = first_buffer_ns_.load(std::memory_order_acquire);
+  if (ns <= 0) {
+    return std::nullopt;
+  }
+  return ns;
 }
 
 } // namespace vinput::daemon::audio

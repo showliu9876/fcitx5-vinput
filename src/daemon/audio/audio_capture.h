@@ -47,7 +47,9 @@ public:
   [[nodiscard]] bool IsRecording() const override;
   [[nodiscard]] std::size_t DroppedSamples() const noexcept override;
   void ResetDropCounters() noexcept override;
+  [[nodiscard]] std::size_t TakeDroppedSamples() noexcept override;
   [[nodiscard]] std::optional<long> FirstBufferLatencyMs() const override;
+  [[nodiscard]] std::optional<int64_t> FirstBufferTimestampNs() const override;
 
   // Compatibility and timing inspection APIs
   bool BeginRecording(std::string* error = nullptr, StartTiming* timing = nullptr);

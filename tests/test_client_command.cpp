@@ -33,6 +33,7 @@ void TestParseStartCommand() {
     }
     const auto* start = std::get_if<vinput::client::StartCommand>(&cmd.value());
     ExpectTrue(start != nullptr, "Command should be StartCommand");
+    ExpectTrue(!start->continuous, "Default start is single-shot");
     ExpectTrue(start->ime, "Default ime should be true");
     ExpectEq(start->mode, "normal", "Default mode should be normal");
     ExpectTrue(start->selected_text.empty(), "Default selected_text should be empty");
@@ -54,6 +55,14 @@ void TestParseStartCommand() {
     ExpectEq(start->selected_text, "hello", "selected_text should match");
     ExpectEq(start->capture_device, "alsa_input.1", "capture_device should match");
   }
+}
+
+void TestContinuousStart() {
+  using vinput::client::ParseClientCommand;
+  const auto cmd = ParseClientCommand(R"({"type":"start","ime":false,"continuous":true})");
+  ExpectTrue(cmd && std::get<vinput::client::StartCommand>(*cmd).continuous);
+  ExpectTrue(!ParseClientCommand(R"({"type":"start","continuous":true})"));
+  ExpectTrue(!ParseClientCommand(R"({"type":"start","ime":false,"continuous":"yes"})"));
 }
 
 void TestParseStopCommand() {
@@ -146,6 +155,7 @@ void TestParseInvalidCommand() {
 
 int main() {
   TestParseStartCommand();
+  TestContinuousStart();
   TestParseStopCommand();
   TestParseCancelCommand();
   TestParseInjectCommand();

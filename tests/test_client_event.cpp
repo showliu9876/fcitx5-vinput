@@ -48,6 +48,12 @@ void TestSerializeCommittedEvent() {
       R"({"type":"committed","text":"Hello world.","candidates":[{"text":"Hello world.","source":"llm"},{"text":"Hello world","source":"raw"}],"ime":true})",
       "Committed true mismatch");
 
+  const auto timed = vinput::client::SerializeCommittedEvent(
+      payload, true,
+      vinput::client::AudioTimeRange{.start_ms = 1700000000000, .end_ms = 1700000001250});
+  ExpectEq(timed, json.substr(0, json.size() - 1) +
+                      R"(,"start_ms":1700000000000,"end_ms":1700000001250})");
+
   const std::string json_silent = vinput::client::SerializeCommittedEvent(payload, false);
   ExpectEq(
       json_silent,

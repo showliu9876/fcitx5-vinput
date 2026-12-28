@@ -30,8 +30,10 @@ namespace {
 std::unique_ptr<RecognitionSession> WrapChunkedSession(std::unique_ptr<RecognitionSession> session,
                                                        std::shared_ptr<AsrBackend> backend,
                                                        const std::function<void()>& wake_callback) {
+  // Continuous captions can emit a single 15 s segment (240000 samples) that is
+  // pushed in one burst, so the queue must hold more than the default 10 s.
   auto async_session = std::make_unique<AsyncRecognitionSession>(
-      std::move(session), std::size_t{16000} * 10, std::move(backend));
+      std::move(session), std::size_t{16000} * 16, std::move(backend));
   if (wake_callback) {
     async_session->SetWakeCallback(wake_callback);
   }

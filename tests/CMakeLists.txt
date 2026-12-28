@@ -23,6 +23,10 @@ vinput_add_test(test_async_recognition_session LIBS daemon_core)
 vinput_add_test(test_audio_recording_buffer LIBS daemon_core)
 vinput_add_test(test_session_lane LIBS daemon_core)
 vinput_add_test(test_lane_supervisor LIBS daemon_core)
+vinput_add_test(test_continuous_caption_gate LIBS daemon_core)
+target_compile_definitions(
+  test_continuous_caption_gate PRIVATE TEST_VAD_PATH="${CMAKE_SOURCE_DIR}/data/vad/silero_vad.onnx"
+)
 vinput_add_test(test_audio_input_gain LIBS daemon_core)
 vinput_add_test(test_post_processor LIBS daemon_core)
 vinput_add_test(test_candidate_parser LIBS daemon_core)
