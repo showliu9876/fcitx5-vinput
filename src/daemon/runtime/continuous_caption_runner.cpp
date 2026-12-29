@@ -22,13 +22,15 @@
 #include "common/dbus/dbus_interface.h"
 #include "common/i18n.h"
 #include "common/utils/debug_log.h"
+#include "common/utils/expected.h"
+#include "common/utils/scope_guard.h"
 #include "common/utils/time_utils.h"
 
 #include "daemon/asr/runtime/recognition_contract.h"
 #include "daemon/audio/audio_utils.h"
 #include "daemon/notify/desktop_notification_sender.h"
 #include "daemon/runtime/continuous_caption_gate.h"
-#include "daemon/runtime/recognition_order_helpers.h"
+#include "daemon/runtime/recognition_finalization.h"
 #include "daemon/runtime/recognition_pipeline.h"
 
 #include "config.h"
@@ -159,14 +161,9 @@ void ContinuousCaptionRunner::RequestCancel() {
   queue_cv_.notify_all();
 
   std::shared_ptr<vinput::daemon::asr::RecognitionSession> session;
-  std::shared_ptr<std::atomic<bool>> cancel_flag;
   {
     const std::scoped_lock lock(inflight_mutex_);
     session = in_flight_session_;
-    cancel_flag = in_flight_cancel_flag_;
-  }
-  if (cancel_flag) {
-    cancel_flag->store(true, std::memory_order_release);
   }
   if (session) {
     session->Interrupt();
@@ -391,14 +388,12 @@ void ContinuousCaptionRunner::WorkerMain() {
     try {
       ProcessUtterance(std::move(*utt));
     } catch (const std::exception& e) {
-      ClearInFlight();
       if (!stopping_.load(std::memory_order_acquire)) {
         PostError(e.what());
       }
     } catch (...) {
-      ClearInFlight();
       if (!stopping_.load(std::memory_order_acquire)) {
-        PostError(_("Failed to finish recognition session."));
+        PostError({});
       }
     }
     active_work_.store(false, std::memory_order_release);
@@ -431,58 +426,35 @@ void ContinuousCaptionRunner::EmitNotifications(const std::vector<std::string>& 
   }
 }
 
-void ContinuousCaptionRunner::PostError(const std::string& message) {
-  PostOutbox(NotificationEvent{.notification =
-                                   vinput::daemon::notify::MakeDaemonErrorNotification(message)});
+void ContinuousCaptionRunner::PostError(std::string message) {
+  if (message.empty()) {
+    message = _("Failed to finish recognition session.");
+  }
+  PostOutbox(NotificationEvent{
+      .notification = vinput::daemon::notify::MakeDaemonErrorNotification(std::move(message))});
   PostOutbox(StatusEvent{.status = vinput::dbus::Status::Error});
 }
 
-void ContinuousCaptionRunner::ClearInFlight() {
-  const std::scoped_lock lock(inflight_mutex_);
-  in_flight_session_.reset();
-  in_flight_cancel_flag_.reset();
-}
-
-bool ContinuousCaptionRunner::RecognizeUtterance(
-    const std::shared_ptr<vinput::daemon::asr::RecognitionSession>& session,
-    const vinput::daemon::asr::BackendDescriptor& descriptor, std::vector<int16_t>& pcm,
-    vinput::daemon::asr::RecognitionEvent& final_event, std::string& recognition_error) {
-  auto cancel_flag = std::make_shared<std::atomic<bool>>(false);
-  bool cancelled_before_start = false;
+vinput::Expected<FinalTranscript>
+ContinuousCaptionRunner::RecognizeUtterance(const std::shared_ptr<asr::RecognitionSession>& session,
+                                            asr::AudioDeliveryMode mode, std::vector<int16_t> pcm) {
+  bool cancelled = false;
   {
     const std::scoped_lock lock(inflight_mutex_);
-    in_flight_session_ = session;
-    in_flight_cancel_flag_ = cancel_flag;
-    if (stopping_.load(std::memory_order_acquire)) {
-      cancel_flag->store(true, std::memory_order_release);
-      cancelled_before_start = true;
+    cancelled = stopping_.load(std::memory_order_acquire);
+    if (!cancelled) {
+      in_flight_session_ = session;
     }
   }
-  if (cancelled_before_start) {
+  if (cancelled) {
     session->Interrupt();
-    ClearInFlight();
-    return false;
+    return FinalTranscript{};
   }
-
-  bool ok = false;
-  try {
-    if (PushOrderPcm(*session, pcm, descriptor.capabilities.audio_delivery_mode,
-                     settings_.asr.normalizeAudio, &recognition_error)) {
-      std::string finish_error;
-      ok = session->Finish(&finish_error);
-      CollectFinishEvents(session->PollEvents(), final_event, finish_error, ok);
-      if (!ok || !finish_error.empty()) {
-        recognition_error = finish_error.empty() ? _("Failed to finish recognition session.")
-                                                 : std::move(finish_error);
-      }
-    }
-  } catch (const std::exception& e) {
-    ok = false;
-    recognition_error = e.what();
-  }
-
-  ClearInFlight();
-  return ok && !cancel_flag->load(std::memory_order_acquire);
+  const auto clear = vinput::MakeScopeExit([this] {
+    const std::scoped_lock lock(inflight_mutex_);
+    in_flight_session_.reset();
+  });
+  return FinishRecognition(*session, std::move(pcm), mode, settings_.asr.normalizeAudio);
 }
 
 void ContinuousCaptionRunner::ProcessUtterance(Utterance utt) {
@@ -513,29 +485,27 @@ void ContinuousCaptionRunner::ProcessUtterance(Utterance utt) {
     return;
   }
 
-  vinput::daemon::asr::RecognitionEvent final_event;
-  std::string recognition_error;
-  const bool ok = RecognizeUtterance(session, descriptor, utt.pcm, final_event, recognition_error);
+  auto result =
+      RecognizeUtterance(session, descriptor.capabilities.audio_delivery_mode, std::move(utt.pcm));
   session.reset();
 
   if (stopping_.load(std::memory_order_acquire)) {
     return;
   }
-  if (!ok) {
-    PostError(recognition_error.empty() ? _("Failed to finish recognition session.")
-                                        : recognition_error);
+  if (!result) {
+    PostError(std::move(result.error()));
     return;
   }
-  if (final_event.text.empty()) {
+  if (result->text.empty()) {
     return;
   }
   if (!utt.token_timing_valid) {
-    final_event.tokens.clear();
+    result->tokens.clear();
   }
-  CommitFinalText(std::move(final_event), range);
+  CommitFinalText(std::move(*result), range);
 }
 
-void ContinuousCaptionRunner::CommitFinalText(vinput::daemon::asr::RecognitionEvent final_event,
+void ContinuousCaptionRunner::CommitFinalText(FinalTranscript transcript,
                                               const vinput::client::AudioTimeRange& range) {
   std::string scene_id;
   {
@@ -546,20 +516,20 @@ void ContinuousCaptionRunner::CommitFinalText(vinput::daemon::asr::RecognitionEv
   RecognitionPipelineResult result;
   if (deps_.run_postprocess) {
     const PostprocessRequest req{
-        .text = std::move(final_event.text),
+        .text = std::move(transcript.text),
         .scene_id = std::move(scene_id),
         .is_command = (command_.mode == "command"),
         .selected_text = command_.selected_text,
     };
     result = deps_.run_postprocess(req, settings_, nullptr, &stopping_);
   } else {
-    result.payload.commitText = std::move(final_event.text);
+    result.payload.commitText = std::move(transcript.text);
   }
   if (stopping_.load(std::memory_order_acquire)) {
     return;
   }
   if (command_.mode != "command") {
-    result.payload.raw_tokens = std::move(final_event.tokens);
+    result.payload.raw_tokens = std::move(transcript.tokens);
   }
   EmitNotifications(result.errors);
   if (!result.payload.commitText.empty()) {

@@ -40,7 +40,7 @@
 #include "daemon/notify/desktop_notification_sender.h"
 #include "daemon/runtime/audio_recording_buffer.h"
 #include "daemon/runtime/dbus_service.h"
-#include "daemon/runtime/recognition_order_helpers.h"
+#include "daemon/runtime/recognition_finalization.h"
 #include "daemon/runtime/recognition_pipeline.h"
 
 namespace vinput::daemon::runtime {
@@ -350,7 +350,6 @@ DbusService::MethodResult SessionLane::InjectText(bool ime, vinput::client::Inje
       .session_id = session_id,
       .audio_delivery_mode = vinput::daemon::asr::AudioDeliveryMode::Buffered,
       .session = nullptr,
-      .backend = {},
       .pcm = {},
       .postprocess_request =
           PostprocessRequest{
@@ -360,7 +359,6 @@ DbusService::MethodResult SessionLane::InjectText(bool ime, vinput::client::Inje
               .selected_text = {},
           },
       .settings = std::move(settings),
-      .ime = ime,
       .cancel_flag = attempt_.cancel_flag,
   });
   return DbusService::MethodResult::Success();
@@ -931,7 +929,6 @@ void SessionLane::SubmitInferenceOrder(std::size_t total_samples) {
       .session_id = attempt_.session_id,
       .audio_delivery_mode = attempt_.backend.capabilities.audio_delivery_mode,
       .session = std::move(attempt_.asr_session),
-      .backend = attempt_.backend,
       .pcm = std::move(pcm),
       .postprocess_request =
           PostprocessRequest{
@@ -941,7 +938,6 @@ void SessionLane::SubmitInferenceOrder(std::size_t total_samples) {
               .selected_text = attempt_.selected_text,
           },
       .settings = attempt_.settings,
-      .ime = attempt_.ime,
       .cancel_flag = attempt_.cancel_flag,
   });
 }
@@ -1136,26 +1132,17 @@ bool SessionLane::RunRecognitionOnWorker(ProcessOrderTask& task, std::string* er
     return true;
   }
 
-  if (!PushOrderPcm(*task.session, task.pcm, task.audio_delivery_mode,
-                    task.settings.asr.normalizeAudio, error_out)) {
+  auto result = FinishRecognition(*task.session, std::move(task.pcm), task.audio_delivery_mode,
+                                  task.settings.asr.normalizeAudio);
+  if (!result) {
+    *error_out = std::move(result.error());
     return false;
   }
-
-  std::string finish_error;
-  bool ok = task.session->Finish(&finish_error);
-  vinput::daemon::asr::RecognitionEvent final_event;
-  CollectFinishEvents(task.session->PollEvents(), final_event, finish_error, ok);
-  if (!ok || !finish_error.empty()) {
-    *error_out =
-        finish_error.empty() ? _("Failed to finish recognition session.") : std::move(finish_error);
-    return false;
-  }
-
-  if (!final_event.text.empty()) {
-    task.postprocess_request.text = std::move(final_event.text);
+  if (!result->text.empty()) {
+    task.postprocess_request.text = std::move(result->text);
     PostInboxEvent(RecognizedTextEvent{.session_id = task.session_id,
                                        .text = task.postprocess_request.text,
-                                       .tokens = std::move(final_event.tokens)});
+                                       .tokens = std::move(result->tokens)});
   }
   return true;
 }

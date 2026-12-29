@@ -201,19 +201,19 @@ void TestMultiLaneIsolationAndConcurrentEnqueue() {
   LaneSupervisor supervisor(&primary_source, nullptr, nullptr, nullptr, std::move(opts));
 
   // Enqueue commands concurrently from 4 threads (two headless lanes + one IME inject + invalid).
-  std::thread t1(
+  std::thread start_a(
       [&] { supervisor.EnqueueClientLine("client-a", R"({"type":"start","ime":false})"); });
-  std::thread t2(
+  std::thread start_b(
       [&] { supervisor.EnqueueClientLine("client-b", R"({"type":"start","ime":false})"); });
-  std::thread t3([&] {
+  std::thread inject_ime([&] {
     supervisor.EnqueueClientLine("client-c",
                                  R"({"type":"inject","ime":true,"stage":"partial","text":"live"})");
   });
-  std::thread t4([&] { supervisor.EnqueueClientLine("client-d", "not-json"); });
-  t1.join();
-  t2.join();
-  t3.join();
-  t4.join();
+  std::thread invalid_input([&] { supervisor.EnqueueClientLine("client-d", "not-json"); });
+  start_a.join();
+  start_b.join();
+  inject_ime.join();
+  invalid_input.join();
 
   supervisor.FlushDeferredActions();
   TEST_ASSERT(supervisor.HeadlessLaneCount() == 2);

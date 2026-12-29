@@ -228,11 +228,9 @@ private:
     vinput::daemon::asr::AudioDeliveryMode audio_delivery_mode =
         vinput::daemon::asr::AudioDeliveryMode::Chunked;
     std::shared_ptr<vinput::daemon::asr::RecognitionSession> session;
-    vinput::daemon::asr::BackendDescriptor backend;
     std::vector<int16_t> pcm;
     PostprocessRequest postprocess_request;
     CoreConfig settings;
-    bool ime = true;
     std::shared_ptr<std::atomic<bool>> cancel_flag;
   };
 

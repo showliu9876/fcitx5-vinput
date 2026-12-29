@@ -20,10 +20,12 @@
 #include "common/config/core_config_types.h"
 #include "common/dbus/dbus_interface.h"
 #include "common/notify/notification_bridge.h"
+#include "common/utils/expected.h"
 
 #include "daemon/asr/runtime/recognition_contract.h"
 #include "daemon/audio/audio_input_source.h"
 #include "daemon/runtime/continuous_caption_gate.h"
+#include "daemon/runtime/recognition_finalization.h"
 #include "daemon/runtime/recognition_pipeline.h"
 
 namespace vinput::daemon::runtime {
@@ -116,16 +118,12 @@ private:
 
   void WorkerMain();
   std::optional<Utterance> PopNextUtterance();
-  void ClearInFlight();
-  bool RecognizeUtterance(const std::shared_ptr<vinput::daemon::asr::RecognitionSession>& session,
-                          const vinput::daemon::asr::BackendDescriptor& descriptor,
-                          std::vector<int16_t>& pcm,
-                          vinput::daemon::asr::RecognitionEvent& final_event,
-                          std::string& recognition_error);
+  vinput::Expected<FinalTranscript>
+  RecognizeUtterance(const std::shared_ptr<asr::RecognitionSession>& session,
+                     asr::AudioDeliveryMode mode, std::vector<int16_t> pcm);
   void ProcessUtterance(Utterance utt);
-  void CommitFinalText(vinput::daemon::asr::RecognitionEvent final_event,
-                       const vinput::client::AudioTimeRange& range);
-  void PostError(const std::string& message);
+  void CommitFinalText(FinalTranscript transcript, const vinput::client::AudioTimeRange& range);
+  void PostError(std::string message);
   void EmitNotifications(const std::vector<std::string>& errors);
 
   ContinuousCaptionDependencies deps_;
@@ -151,7 +149,6 @@ private:
 
   std::mutex inflight_mutex_;
   std::shared_ptr<vinput::daemon::asr::RecognitionSession> in_flight_session_;
-  std::shared_ptr<std::atomic<bool>> in_flight_cancel_flag_;
 
   std::mutex outbox_mutex_;
   std::deque<OutboxEvent> outbox_;
