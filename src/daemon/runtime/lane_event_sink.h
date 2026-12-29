@@ -1,9 +1,11 @@
 #pragma once
 
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "common/asr/recognition_result.h"
+#include "common/client/client_command.h"
 #include "common/client/client_event.h"
 #include "common/dbus/dbus_interface.h"
 #include "common/notify/notification_bridge.h"
@@ -28,6 +30,21 @@ public:
   virtual void OnRecognitionResult(const vinput::result::Payload& payload, bool ime,
                                    std::optional<vinput::client::AudioTimeRange> audio) = 0;
   virtual void OnNotification(const vinput::notify::Notification& notification) = 0;
+
+  void EmitImmediateText(vinput::client::InjectStage stage, std::string_view text, bool ime) {
+    switch (stage) {
+    case vinput::client::InjectStage::Partial:
+      OnPartialText(text, ime);
+      return;
+    case vinput::client::InjectStage::Final: {
+      vinput::result::Payload payload;
+      payload.commitText = std::string(text);
+      payload.candidates = {{.text = payload.commitText, .source = vinput::result::kSourceRaw}};
+      OnRecognitionResult(payload, ime, std::nullopt);
+      return;
+    }
+    }
+  }
 };
 
 } // namespace vinput::daemon::runtime

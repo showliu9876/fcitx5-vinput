@@ -1291,13 +1291,10 @@ void RunContinuousFinish(std::unique_ptr<MockAudioInputSource> source, Recording
   auto* mic = source.get();
   vinput::daemon::runtime::ContinuousCaptionDependencies captions;
   captions.capture = std::move(source);
+  captions.event_sink = &sink;
   captions.load_config = std::move(deps.load_config);
   captions.create_asr_session = std::move(deps.create_asr_session);
   captions.run_postprocess = std::move(deps.run_postprocess);
-  captions.on_result = [&sink](const auto& payload, const auto& audio) {
-    sink.OnRecognitionResult(payload, false, audio);
-  };
-  captions.on_notification = [&sink](const auto& note) { sink.OnNotification(note); };
 
   vinput::daemon::runtime::ContinuousCaptionRunner runner(std::move(captions));
   vinput::client::StartCommand command;

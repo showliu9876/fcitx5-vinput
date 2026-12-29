@@ -82,8 +82,8 @@ bool ContinuousCaptionRunner::Start(const vinput::client::StartCommand& command,
     VLOG_ERROR("failed to initialize continuous VAD from {}", deps_.vad_model_path);
     failed_ = true;
     done_.store(true, std::memory_order_release);
-    if (deps_.on_status) {
-      deps_.on_status(vinput::dbus::Status::Error);
+    if (deps_.event_sink != nullptr) {
+      deps_.event_sink->OnStatusChanged(vinput::dbus::Status::Error, /*ime=*/false);
     }
     return false;
   }
@@ -96,8 +96,8 @@ bool ContinuousCaptionRunner::Start(const vinput::client::StartCommand& command,
     VLOG_ERROR("failed to start continuous caption worker: {}", e.what());
     failed_ = true;
     done_.store(true, std::memory_order_release);
-    if (deps_.on_status) {
-      deps_.on_status(vinput::dbus::Status::Error);
+    if (deps_.event_sink != nullptr) {
+      deps_.event_sink->OnStatusChanged(vinput::dbus::Status::Error, /*ime=*/false);
     }
     return false;
   }
@@ -105,8 +105,8 @@ bool ContinuousCaptionRunner::Start(const vinput::client::StartCommand& command,
   if (!paused_ && !BeginCapture()) {
     failed_ = true;
     Shutdown();
-    if (deps_.on_status) {
-      deps_.on_status(vinput::dbus::Status::Error);
+    if (deps_.event_sink != nullptr) {
+      deps_.event_sink->OnStatusChanged(vinput::dbus::Status::Error, /*ime=*/false);
     }
     return false;
   }
@@ -352,19 +352,16 @@ void ContinuousCaptionRunner::DrainOutbox() {
     }
     local.swap(outbox_);
   }
+  if (deps_.event_sink == nullptr) {
+    return;
+  }
   for (const auto& event : local) {
     if (const auto* res = std::get_if<ResultEvent>(&event)) {
-      if (deps_.on_result) {
-        deps_.on_result(res->payload, res->audio);
-      }
+      deps_.event_sink->OnRecognitionResult(res->payload, /*ime=*/false, res->audio);
     } else if (const auto* status = std::get_if<StatusEvent>(&event)) {
-      if (deps_.on_status) {
-        deps_.on_status(status->status);
-      }
+      deps_.event_sink->OnStatusChanged(status->status, /*ime=*/false);
     } else if (const auto* note = std::get_if<NotificationEvent>(&event)) {
-      if (deps_.on_notification) {
-        deps_.on_notification(note->notification);
-      }
+      deps_.event_sink->OnNotification(note->notification);
     }
   }
 }

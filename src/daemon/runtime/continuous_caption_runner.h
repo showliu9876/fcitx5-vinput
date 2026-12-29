@@ -25,6 +25,7 @@
 #include "daemon/asr/runtime/recognition_contract.h"
 #include "daemon/audio/audio_input_source.h"
 #include "daemon/runtime/continuous_caption_gate.h"
+#include "daemon/runtime/lane_event_sink.h"
 #include "daemon/runtime/recognition_finalization.h"
 #include "daemon/runtime/recognition_pipeline.h"
 
@@ -40,14 +41,11 @@ struct ContinuousCaptionDependencies {
       const std::function<void()>& on_enter_postprocessing, const std::atomic<bool>* cancel_flag)>;
 
   std::unique_ptr<vinput::daemon::audio::AudioInputSource> capture;
+  LaneEventSink* event_sink = nullptr;
   ConfigLoader load_config;
   AsrSessionFactory create_asr_session;
   PostprocessRunner run_postprocess;
   std::string vad_model_path;
-  std::function<void(const vinput::result::Payload&, const vinput::client::AudioTimeRange&)>
-      on_result;
-  std::function<void(vinput::dbus::Status)> on_status;
-  std::function<void(const vinput::notify::Notification&)> on_notification;
   std::function<void()> wake_owner;
 };
 

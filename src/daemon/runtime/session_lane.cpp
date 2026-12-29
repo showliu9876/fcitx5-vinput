@@ -298,19 +298,9 @@ DbusService::MethodResult SessionLane::Cancel(bool ime, bool commit_raw_text) {
 DbusService::MethodResult SessionLane::InjectText(bool ime, vinput::client::InjectStage stage,
                                                   const std::string& text,
                                                   const std::string& scene_id) {
-  if (stage == vinput::client::InjectStage::Partial) {
+  if (IsImmediateInject(stage, scene_id)) {
     if (deps_.event_sink != nullptr) {
-      deps_.event_sink->OnPartialText(text, ime);
-    }
-    return DbusService::MethodResult::Success();
-  }
-
-  if (scene_id.empty()) {
-    vinput::result::Payload payload;
-    payload.commitText = text;
-    payload.candidates = {{.text = text, .source = vinput::result::kSourceRaw}};
-    if (deps_.event_sink != nullptr) {
-      deps_.event_sink->OnRecognitionResult(payload, ime, std::nullopt);
+      deps_.event_sink->EmitImmediateText(stage, text, ime);
     }
     return DbusService::MethodResult::Success();
   }

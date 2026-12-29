@@ -21,10 +21,12 @@
 #include <utility>
 #include <vector>
 
+#include "common/asr/recognition_result.h"
 #include "common/client/client_command.h"
 #include "common/client/client_event.h"
 #include "common/config/core_config_types.h"
 #include "common/dbus/dbus_interface.h"
+#include "common/notify/notification_bridge.h"
 #include "common/utils/time_utils.h"
 #include "common/utils/unique_fd.h"
 
@@ -34,6 +36,7 @@
 #include "daemon/audio/mock_audio_input_source.h"
 #include "daemon/audio/output_ducker.h"
 #include "daemon/runtime/continuous_caption_runner.h"
+#include "daemon/runtime/lane_event_sink.h"
 #include "daemon/runtime/lane_supervisor.h"
 #include "daemon/runtime/recognition_pipeline.h"
 
@@ -54,6 +57,7 @@ using vinput::daemon::asr::RecognitionEvent;
 using vinput::daemon::asr::RecognitionEventKind;
 using vinput::daemon::asr::RecognitionSession;
 using vinput::daemon::asr::RecognitionSessionManager;
+using vinput::daemon::audio::AudioInputSource;
 using vinput::daemon::audio::FakeVolumeAdapter;
 using vinput::daemon::audio::MockAudioInputSource;
 using vinput::daemon::runtime::LaneSupervisor;
@@ -845,19 +849,36 @@ void TestContinuousDroppedTokenTiming() {
     bool overflow_on_read = false;
   };
 
+  class CommitSink final : public vinput::daemon::runtime::LaneEventSink {
+  public:
+    explicit CommitSink(std::vector<std::string>& commits) : commits_(commits) {}
+
+    void OnStatusChanged(vinput::dbus::Status, bool) override {}
+    void OnPartialText(std::string_view, bool) override {}
+    void OnRecognitionResult(const vinput::result::Payload& payload, bool ime,
+                             std::optional<vinput::client::AudioTimeRange> audio) override {
+      if (!payload.commitText.empty()) {
+        commits_.push_back(vinput::client::SerializeCommittedEvent(payload, ime, audio));
+      }
+    }
+    void OnNotification(const vinput::notify::Notification&) override {}
+
+  private:
+    std::vector<std::string>& commits_;
+  };
+
   std::vector<std::string> commits;
+  CommitSink commit_sink(commits);
   vinput::daemon::runtime::ContinuousCaptionDependencies deps;
   auto source = std::make_unique<Capture>();
   auto* mic = source.get();
   deps.capture = std::move(source);
+  deps.event_sink = &commit_sink;
   deps.load_config = [] { return MakeConfig(false); };
   deps.create_asr_session = [](const CoreConfig&, BackendDescriptor* desc, std::string*,
                                const std::function<void()>&) {
     desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
     return std::make_unique<FakeSession>("caption");
-  };
-  deps.on_result = [&](const auto& payload, const auto& audio) {
-    commits.push_back(vinput::client::SerializeCommittedEvent(payload, false, audio));
   };
   vinput::daemon::runtime::ContinuousCaptionRunner runner(std::move(deps));
   vinput::client::StartCommand command;
@@ -1131,8 +1152,12 @@ void TestExitedClientDefersBlockedLaneReclaim() {
     result.payload.commitText = req.text;
     return result;
   };
+  std::vector<std::string> delivered;
   opts.client_broadcast = [](std::string_view) {};
-  opts.client_send_to = [](std::string_view, std::string_view) { return true; };
+  opts.client_send_to = [&](std::string_view, std::string_view line) {
+    delivered.emplace_back(line);
+    return true;
+  };
 
   LaneSupervisor supervisor(&primary, nullptr, nullptr, nullptr, std::move(opts));
   const auto send = [&](std::string_view line) {
@@ -1171,6 +1196,160 @@ void TestExitedClientDefersBlockedLaneReclaim() {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   TEST_ASSERT(destroyed.load());
+  TEST_ASSERT(delivered.empty());
+}
+
+void TestStatelessHeadlessInjectAndContinuousStartupFailure() {
+  MockAudioInputSource primary;
+  std::atomic<int> capture_creations{0};
+  bool fail_begin = false;
+  std::vector<std::string> broadcasts;
+  std::map<std::string, std::vector<std::string>> unicasts;
+
+  LaneSupervisorOptions opts;
+  opts.load_config = [] { return MakeConfig(false); };
+  opts.client_is_running = [](std::string_view) { return true; };
+  opts.vad_model_path.clear();
+  opts.create_headless_capture = [&](std::string* err) -> std::unique_ptr<AudioInputSource> {
+    ++capture_creations;
+    if (!fail_begin) {
+      if (err != nullptr) {
+        *err = "no capture device";
+      }
+      return nullptr;
+    }
+    auto source = std::make_unique<MockAudioInputSource>();
+    source->SetFailOnBegin(true);
+    return source;
+  };
+  opts.client_broadcast = [&](std::string_view line) { broadcasts.emplace_back(line); };
+  opts.client_send_to = [&](std::string_view id, std::string_view line) {
+    unicasts[std::string(id)].emplace_back(line);
+    return true;
+  };
+
+  LaneSupervisor supervisor(&primary, nullptr, nullptr, nullptr, std::move(opts));
+  const auto send = [&](std::string_view client_id, std::string_view line) {
+    supervisor.EnqueueClientLine(client_id, line);
+    supervisor.FlushDeferredActions();
+  };
+
+  send("alpha", R"({"type":"inject","ime":false,"stage":"partial","text":"typing"})");
+  send("alpha", R"({"type":"inject","ime":false,"stage":"final","text":""})");
+  send("alpha", R"({"type":"inject","ime":false,"stage":"final","text":"hello"})");
+  send("beta", R"({"type":"inject","ime":false,"stage":"final","text":"other"})");
+
+  TEST_ASSERT(capture_creations.load() == 0);
+  TEST_ASSERT(supervisor.HeadlessLaneCount() == 0);
+  TEST_ASSERT(broadcasts.empty());
+
+  const auto& alpha = unicasts["alpha"];
+  TEST_ASSERT(alpha.size() == 2);
+  TEST_ASSERT(alpha[0].find(R"("type":"partial")") != std::string::npos);
+  TEST_ASSERT(alpha[0].find("typing") != std::string::npos);
+  TEST_ASSERT(alpha[0].find(R"("ime":false)") != std::string::npos);
+  TEST_ASSERT(alpha[1].find(R"("type":"committed")") != std::string::npos);
+  TEST_ASSERT(alpha[1].find("hello") != std::string::npos);
+  TEST_ASSERT(alpha[1].find("start_ms") == std::string::npos);
+  TEST_ASSERT(alpha[1].find("tokens") == std::string::npos);
+
+  const auto& beta = unicasts["beta"];
+  TEST_ASSERT(beta.size() == 1);
+  TEST_ASSERT(beta[0].find("other") != std::string::npos);
+  TEST_ASSERT(!ContainsBroadcast(beta, "hello"));
+
+  fail_begin = true;
+  send("fail-client", R"({"type":"start","ime":false,"continuous":true,"capture_device":"test"})");
+  TEST_ASSERT(capture_creations.load() == 1);
+  TEST_ASSERT(supervisor.HeadlessLaneCount() == 0);
+  TEST_ASSERT(ContainsBroadcast(unicasts["fail-client"], R"("status":"error")"));
+  TEST_ASSERT(ContainsBroadcast(unicasts["fail-client"], R"("ime":false)"));
+  TEST_ASSERT(broadcasts.empty());
+}
+
+void TestDualContinuousUnicastAndSceneInject() {
+  MockAudioInputSource primary;
+  std::vector<MockAudioInputSource*> mics;
+  std::atomic<int> session_seq{0};
+  std::vector<std::string> broadcasts;
+  std::map<std::string, std::vector<std::string>> unicasts;
+
+  LaneSupervisorOptions opts;
+  opts.load_config = [] { return MakeConfig(false); };
+  opts.client_is_running = [](std::string_view) { return true; };
+  opts.vad_model_path.clear();
+  opts.create_headless_capture = [&](std::string*) {
+    auto source = std::make_unique<MockAudioInputSource>();
+    mics.push_back(source.get());
+    return source;
+  };
+  opts.create_asr_session = [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
+                                const std::function<void()>&) {
+    desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
+    return std::make_unique<FakeSession>("utt-" + std::to_string(++session_seq));
+  };
+  opts.run_postprocess = [](const PostprocessRequest& req, const CoreConfig&,
+                            const std::function<void()>&, const std::atomic<bool>*) {
+    RecognitionPipelineResult result;
+    result.payload.commitText = req.scene_id.empty() ? req.text : (req.scene_id + ":" + req.text);
+    return result;
+  };
+  opts.client_broadcast = [&](std::string_view line) { broadcasts.emplace_back(line); };
+  opts.client_send_to = [&](std::string_view id, std::string_view line) {
+    unicasts[std::string(id)].emplace_back(line);
+    return true;
+  };
+
+  LaneSupervisor supervisor(&primary, nullptr, nullptr, nullptr, std::move(opts));
+  const auto send = [&](std::string_view client_id, std::string_view line) {
+    supervisor.EnqueueClientLine(client_id, line);
+    supervisor.FlushDeferredActions();
+  };
+  const auto wait_contains = [&](const std::string& client_id, std::string_view needle) {
+    for (int i = 0; i < 200 && !ContainsBroadcast(unicasts[client_id], needle); ++i) {
+      supervisor.FlushDeferredActions();
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    TEST_ASSERT(ContainsBroadcast(unicasts[client_id], needle));
+  };
+
+  constexpr auto start =
+      R"({"type":"start","ime":false,"continuous":true,"capture_device":"test"})";
+  send("cap-a", start);
+  send("cap-b", start);
+  TEST_ASSERT(mics.size() == 2);
+  TEST_ASSERT(mics[0]->IsRecording() && mics[1]->IsRecording());
+
+  const std::vector<int16_t> voice(16000, 2048);
+  const std::vector<int16_t> silence(19200, 0);
+  mics[0]->PushSamples(voice);
+  mics[0]->PushSamples(silence);
+  wait_contains("cap-a", "utt-1");
+
+  mics[1]->PushSamples(voice);
+  mics[1]->PushSamples(silence);
+  wait_contains("cap-b", "utt-2");
+
+  TEST_ASSERT(!ContainsBroadcast(unicasts["cap-a"], "utt-2"));
+  TEST_ASSERT(!ContainsBroadcast(unicasts["cap-b"], "utt-1"));
+  TEST_ASSERT(broadcasts.empty());
+
+  send("cap-a", R"({"type":"inject","ime":false,"stage":"final","text":"note"})");
+  TEST_ASSERT(mics.size() == 2);
+  TEST_ASSERT(ContainsBroadcast(unicasts["cap-a"], "note"));
+  TEST_ASSERT(!ContainsBroadcast(unicasts["cap-b"], "note"));
+
+  send("cap-a",
+       R"({"type":"inject","ime":false,"stage":"final","text":"raw","scene":"translate"})");
+  wait_contains("cap-a", "translate:raw");
+  TEST_ASSERT(mics[0]->IsRecording());
+  TEST_ASSERT(!ContainsBroadcast(unicasts["cap-b"], "translate:raw"));
+  const auto scene_it = std::ranges::find_if(unicasts["cap-a"], [](const std::string& line) {
+    return line.find("translate:raw") != std::string::npos;
+  });
+  TEST_ASSERT(scene_it != unicasts["cap-a"].end());
+  TEST_ASSERT(scene_it->find("start_ms") == std::string::npos);
+  TEST_ASSERT(scene_it->find("tokens") == std::string::npos);
 }
 
 } // namespace
@@ -1183,6 +1362,8 @@ int main() {
   TestContinuousStopAppliesFirstBufferTimestamp();
   TestContinuousRestartWhileWorkerBusy();
   TestExitedClientDefersBlockedLaneReclaim();
+  TestStatelessHeadlessInjectAndContinuousStartupFailure();
+  TestDualContinuousUnicastAndSceneInject();
   TestMultiLaneIsolationAndConcurrentEnqueue();
   TestTranscribeStreamAndAutoReclaim();
   TestImeStreamHandoff();
