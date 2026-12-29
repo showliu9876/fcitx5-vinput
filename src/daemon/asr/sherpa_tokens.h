@@ -8,6 +8,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unicodelib.h>
+#include <unicodelib_encodings.h>
 #include <utility>
 #include <vector>
 
@@ -23,15 +25,64 @@ struct Transcript {
   std::vector<vinput::result::Token> tokens;
 };
 
+namespace detail {
+
+inline std::optional<char32_t> DecodeFirstCodepoint(std::string_view text) {
+  if (text.empty()) {
+    return std::nullopt;
+  }
+  std::size_t bytes = 0;
+  char32_t cp = 0;
+  if (!unicode::utf8::decode_codepoint(text.data(), text.size(), bytes, cp)) {
+    return std::nullopt;
+  }
+  return cp;
+}
+
+inline std::optional<char32_t> DecodeLastCodepoint(std::string_view text) {
+  if (text.empty()) {
+    return std::nullopt;
+  }
+  std::size_t start = text.size() - 1;
+  std::size_t stepped = 0;
+  while (start > 0 && stepped < 3 && (static_cast<std::uint8_t>(text[start]) & 0xC0U) == 0x80U) {
+    --start;
+    ++stepped;
+  }
+  std::size_t bytes = 0;
+  char32_t cp = 0;
+  if (!unicode::utf8::decode_codepoint(text.data() + start, text.size() - start, bytes, cp) ||
+      bytes != text.size() - start) {
+    return std::nullopt;
+  }
+  return cp;
+}
+
+// Space-separated scripts: cased alphabets (Latin, Cyrillic, Greek, ...),
+// decimal digits (excluding CJK ideographic/circled numerals like "〇"),
+// and Hangul letters. Uses primary script() rather than is_script() so
+// Script::Common punctuation with Hangul Script_Extensions (e.g. "。")
+// is excluded.
+inline bool IsSpaceSeparatedWordChar(char32_t cp) {
+  return unicode::is_cased_letter(cp) ||
+         unicode::general_category(cp) == unicode::GeneralCategory::Decimal_Number ||
+         (unicode::is_letter(cp) && unicode::script(cp) == unicode::Script::Hangul);
+}
+
+} // namespace detail
+
+inline bool NeedsJoinSpace(std::string_view left, std::string_view right) {
+  const auto last = detail::DecodeLastCodepoint(left);
+  const auto first = detail::DecodeFirstCodepoint(right);
+  return last.has_value() && first.has_value() && detail::IsSpaceSeparatedWordChar(*last) &&
+         detail::IsSpaceSeparatedWordChar(*first);
+}
+
 inline void AppendSegment(Transcript& out, Transcript part) {
   if (part.text.empty()) {
     return;
   }
-  const auto is_ascii_alnum = [](char c) {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
-  };
-  const bool space =
-      !out.text.empty() && is_ascii_alnum(out.text.back()) && is_ascii_alnum(part.text.front());
+  const bool space = NeedsJoinSpace(out.text, part.text);
   if (part.tokens.empty() || (!out.text.empty() && out.tokens.empty())) {
     out.tokens.clear();
   } else {
