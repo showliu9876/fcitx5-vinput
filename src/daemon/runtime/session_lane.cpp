@@ -541,16 +541,18 @@ void SessionLane::HandlePreviewReady(const PreviewReadyEvent& ev) {
         .kind = vinput::daemon::asr::RecognitionEventKind::PartialText,
         .text = ev.text,
         .error = {},
+        .tokens = {},
     });
   }
   MaybeSchedulePreview();
 }
 
-void SessionLane::HandleRecognizedText(const RecognizedTextEvent& ev) {
+void SessionLane::HandleRecognizedText(RecognizedTextEvent& ev) {
   if (ev.session_id != attempt_.session_id || phase_ != LanePhase::Inferring) {
     return;
   }
   attempt_.latest_final_text = ev.text;
+  attempt_.latest_tokens = std::move(ev.tokens);
   if (deps_.event_sink != nullptr && !ev.text.empty()) {
     deps_.event_sink->OnPartialText(ev.text, attempt_.ime);
   }
@@ -563,6 +565,28 @@ void SessionLane::HandleEnterPostprocessing(const EnterPostprocessingEvent& ev) 
   phase_ = LanePhase::Postprocessing;
   if (deps_.event_sink != nullptr) {
     deps_.event_sink->OnStatusChanged(vinput::dbus::Status::Postprocessing, attempt_.ime);
+  }
+}
+
+void SessionLane::ResolvePostprocessingAction(RecognitionPipelineResult& result) {
+  switch (attempt_.postprocessing_action) {
+  case PostprocessingAction::CommitRaw:
+    result.payload.commitText = attempt_.latest_final_text;
+    result.payload.candidates = {
+        {.text = attempt_.latest_final_text, .source = vinput::result::kSourceRaw}};
+    result.errors.clear();
+    break;
+  case PostprocessingAction::Discard:
+    result.payload = {};
+    result.errors.clear();
+    return;
+  case PostprocessingAction::None:
+    break;
+  }
+  // Commands use raw for selected text. A single-shot overflow loses the
+  // position of the gap, so offsets cannot be restored in that case either.
+  if (!attempt_.is_command && !attempt_.capture_dropped_samples) {
+    result.payload.raw_tokens = std::move(attempt_.latest_tokens);
   }
 }
 
@@ -586,20 +610,7 @@ void SessionLane::HandleWorkerCompleted(WorkerCompletedEvent& ev) {
   }
 
   auto& result = ev.pipeline_result;
-  switch (attempt_.postprocessing_action) {
-  case PostprocessingAction::CommitRaw:
-    result.payload.commitText = attempt_.latest_final_text;
-    result.payload.candidates = {
-        {.text = attempt_.latest_final_text, .source = vinput::result::kSourceRaw}};
-    result.errors.clear();
-    break;
-  case PostprocessingAction::Discard:
-    result.payload = {};
-    result.errors.clear();
-    break;
-  case PostprocessingAction::None:
-    break;
-  }
+  ResolvePostprocessingAction(result);
 
   if (deps_.event_sink != nullptr) {
     for (const auto& error : result.errors) {
@@ -724,6 +735,7 @@ bool SessionLane::ApplySingleRecognitionEvent(const vinput::daemon::asr::Recogni
   case vinput::daemon::asr::RecognitionEventKind::FinalText:
     if (!event.text.empty()) {
       attempt_.latest_final_text = event.text;
+      attempt_.latest_tokens = event.tokens;
       if (deps_.event_sink != nullptr) {
         deps_.event_sink->OnPartialText(event.text, attempt_.ime);
       }
@@ -846,6 +858,7 @@ std::size_t SessionLane::DrainTailOnStop() {
 
 void SessionLane::FinishCaptureAndSubmitOrDiscard() {
   const std::size_t dropped_samples = DrainTailOnStop();
+  attempt_.capture_dropped_samples = dropped_samples != 0;
   RestoreDuckerIfNeeded();
 
   // A terminal audio error may have been posted while draining the source; fail the
@@ -1130,19 +1143,19 @@ bool SessionLane::RunRecognitionOnWorker(ProcessOrderTask& task, std::string* er
 
   std::string finish_error;
   bool ok = task.session->Finish(&finish_error);
-  const auto events = task.session->PollEvents();
-  std::string final_text;
-  CollectFinishEvents(events, final_text, finish_error, ok);
+  vinput::daemon::asr::RecognitionEvent final_event;
+  CollectFinishEvents(task.session->PollEvents(), final_event, finish_error, ok);
   if (!ok || !finish_error.empty()) {
     *error_out =
         finish_error.empty() ? _("Failed to finish recognition session.") : std::move(finish_error);
     return false;
   }
 
-  if (!final_text.empty()) {
-    task.postprocess_request.text = std::move(final_text);
-    PostInboxEvent(
-        RecognizedTextEvent{.session_id = task.session_id, .text = task.postprocess_request.text});
+  if (!final_event.text.empty()) {
+    task.postprocess_request.text = std::move(final_event.text);
+    PostInboxEvent(RecognizedTextEvent{.session_id = task.session_id,
+                                       .text = task.postprocess_request.text,
+                                       .tokens = std::move(final_event.tokens)});
   }
   return true;
 }

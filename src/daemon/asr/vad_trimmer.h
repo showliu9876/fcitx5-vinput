@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "daemon/asr/sherpa_capi.h"
+#include "daemon/asr/vad_segmentation.h"
 
 struct VadTrimParams {
   float threshold = 0.35F;
@@ -34,8 +35,7 @@ public:
 
   // Segment audio into speech utterances using VAD, respecting max_speech_duration.
   // Returns empty if no speech is detected.
-  [[nodiscard]] std::vector<std::vector<float>> Segment(const std::vector<float>& samples,
-                                                        int sample_rate);
+  [[nodiscard]] std::vector<VadSegment> Segment(const std::vector<float>& samples, int sample_rate);
 
   // Continuous capture uses a dedicated detector and owns the original PCM.
   [[nodiscard]] bool AcceptWindow(std::span<const float> samples);

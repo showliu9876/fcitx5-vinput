@@ -1,5 +1,6 @@
 #include "recognition_result.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <glaze/core/common.hpp>
 #include <glaze/core/meta.hpp>
@@ -76,6 +77,24 @@ void NormalizePayload(vinput::result::Payload& payload) {
 } // namespace
 
 namespace vinput::result {
+
+void TrimTokenEdges(std::vector<Token>& tokens) {
+  static constexpr std::string_view kWhitespace = " \t\r\n\v\f";
+  const auto blank = [](const Token& token) {
+    return token.text.find_first_not_of(kWhitespace) == std::string::npos;
+  };
+  tokens.erase(tokens.begin(), std::ranges::find_if_not(tokens, blank));
+  if (tokens.empty()) {
+    return;
+  }
+  while (blank(tokens.back())) {
+    tokens.pop_back();
+  }
+  auto& first = tokens.front().text;
+  first.erase(0, first.find_first_not_of(kWhitespace));
+  auto& last = tokens.back().text;
+  last.erase(last.find_last_not_of(kWhitespace) + 1);
+}
 
 std::string Serialize(const Payload& payload) {
   std::string out;

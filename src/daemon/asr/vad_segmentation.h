@@ -1,6 +1,27 @@
 #pragma once
 
+#include <cstddef>
+#include <optional>
+#include <span>
 #include <vector>
+
+struct VadSlice {
+  std::span<const float> samples;
+  std::size_t start_sample = 0;
+};
+
+// One decoder input can contain several noncontiguous pieces of captured speech.
+struct VadSegment {
+  struct Range {
+    std::size_t start;
+    std::size_t length;
+  };
+  std::vector<float> samples;
+  std::vector<Range> ranges;
+
+  void Append(VadSlice slice);
+  [[nodiscard]] std::optional<std::size_t> SourceSample(std::size_t offset) const;
+};
 
 /**
  * @brief Slices segments exceeding max_segment_duration_sec and coalesces short fragments.
@@ -18,7 +39,7 @@
  * coalesce (default: 0.5s).
  * @return Sliced and coalesced audio segments suitable for offline ASR inference.
  */
-std::vector<std::vector<float>>
-CoalesceAndSliceSegments(std::vector<std::vector<float>> raw_segments, int sample_rate,
-                         float max_segment_duration_sec = 15.0F,
-                         float min_merge_duration_sec = 0.50F);
+std::vector<VadSegment> CoalesceAndSliceSegments(std::span<const VadSlice> raw_segments,
+                                                 int sample_rate,
+                                                 float max_segment_duration_sec = 15.0F,
+                                                 float min_merge_duration_sec = 0.50F);

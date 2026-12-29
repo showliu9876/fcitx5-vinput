@@ -4,31 +4,28 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <optional>
 #include <span>
-#include <utility>
 #include <vector>
 
-namespace {
-
-void AppendSplitSegments(std::span<const float> seg, std::size_t max_segment_samples,
-                         std::vector<std::vector<float>>& result) {
-  for (std::size_t offset = 0; offset < seg.size(); offset += max_segment_samples) {
-    const std::size_t slice_len = std::min(max_segment_samples, seg.size() - offset);
-    result.emplace_back(seg.begin() + static_cast<std::ptrdiff_t>(offset),
-                        seg.begin() + static_cast<std::ptrdiff_t>(offset + slice_len));
-  }
+void VadSegment::Append(VadSlice slice) {
+  ranges.push_back({slice.start_sample, slice.samples.size()});
+  samples.insert(samples.end(), slice.samples.begin(), slice.samples.end());
 }
 
-} // namespace
-
-std::vector<std::vector<float>>
-CoalesceAndSliceSegments(std::vector<std::vector<float>> raw_segments, int sample_rate,
-                         float max_segment_duration_sec, float min_merge_duration_sec) {
-  if (sample_rate <= 0 || raw_segments.empty()) {
-    std::erase_if(raw_segments, [](const auto& segment) { return segment.empty(); });
-    return raw_segments;
+std::optional<std::size_t> VadSegment::SourceSample(std::size_t offset) const {
+  for (const auto& range : ranges) {
+    if (offset < range.length) {
+      return range.start + offset;
+    }
+    offset -= range.length;
   }
+  return std::nullopt;
+}
 
+std::vector<VadSegment> CoalesceAndSliceSegments(std::span<const VadSlice> raw_segments,
+                                                 int sample_rate, float max_segment_duration_sec,
+                                                 float min_merge_duration_sec) {
   const auto to_samples = [sample_rate](float duration_sec) -> std::size_t {
     const double samples = static_cast<double>(duration_sec) * static_cast<double>(sample_rate);
     if (!std::isfinite(samples) || samples <= 0.0 ||
@@ -41,29 +38,25 @@ CoalesceAndSliceSegments(std::vector<std::vector<float>> raw_segments, int sampl
   const auto max_segment_samples = to_samples(max_segment_duration_sec);
   const auto min_merge_samples = to_samples(min_merge_duration_sec);
 
-  if (max_segment_samples == 0) {
-    std::erase_if(raw_segments, [](const auto& segment) { return segment.empty(); });
-    return raw_segments;
-  }
-
-  std::vector<std::vector<float>> result;
-  for (auto& seg : raw_segments) {
-    if (seg.empty()) {
+  std::vector<VadSegment> result;
+  for (const auto& slice : raw_segments) {
+    const auto pcm = slice.samples;
+    if (pcm.empty()) {
       continue;
     }
-
-    if (seg.size() > max_segment_samples) {
-      AppendSplitSegments(seg, max_segment_samples, result);
+    if (max_segment_samples > 0 && pcm.size() > max_segment_samples) {
+      for (std::size_t offset = 0; offset < pcm.size(); offset += max_segment_samples) {
+        const auto count = std::min(max_segment_samples, pcm.size() - offset);
+        result.emplace_back().Append(
+            {.samples = pcm.subspan(offset, count), .start_sample = slice.start_sample + offset});
+      }
       continue;
     }
-
-    if (!result.empty() && result.back().size() < min_merge_samples &&
-        result.back().size() + seg.size() <= max_segment_samples) {
-      result.back().insert(result.back().end(), seg.begin(), seg.end());
-    } else {
-      result.push_back(std::move(seg));
+    if (result.empty() || result.back().samples.size() >= min_merge_samples ||
+        result.back().samples.size() + pcm.size() > max_segment_samples) {
+      result.emplace_back();
     }
+    result.back().Append(slice);
   }
-
   return result;
 }

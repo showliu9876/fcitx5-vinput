@@ -33,6 +33,8 @@
 #include "daemon/asr/runtime/recognition_contract.h"
 #include "daemon/asr/sherpa_capi.h"
 #include "daemon/asr/sherpa_json_helpers.h"
+#include "daemon/asr/sherpa_tokens.h"
+#include "daemon/asr/vad_segmentation.h"
 #include "daemon/asr/vad_trimmer.h"
 
 namespace vinput::daemon::asr {
@@ -505,8 +507,9 @@ CreateOfflineRecognizer(const ModelInfo& info, const AsrConfig& asr_config,
 // ---------------------------------------------------------------------------
 // Run inference on a recognizer with pre-processed float samples.
 // ---------------------------------------------------------------------------
-std::string InferOffline(const sherpa::OfflineRecognizer* recognizer,
-                         const std::vector<float>& samples) {
+sherpa::Transcript InferOffline(const sherpa::OfflineRecognizer* recognizer,
+                                const std::vector<float>& samples, bool final,
+                                const VadSegment* segment = nullptr) {
   if (recognizer == nullptr || !recognizer->Valid()) {
     return {};
   }
@@ -519,47 +522,34 @@ std::string InferOffline(const sherpa::OfflineRecognizer* recognizer,
   stream.AcceptWaveform(16000, samples.data(), static_cast<int32_t>(samples.size()));
   recognizer->Decode(stream);
 
-  return sherpa::OfflineRecognizer::GetText(stream);
+  return sherpa::OfflineRecognizer::GetResult(stream, final, segment);
 }
 
-void AppendSegmentText(std::string& text, std::string_view seg_text) {
-  if (seg_text.empty()) {
-    return;
-  }
-  auto is_ascii_alnum = [](char c) {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
-  };
-  if (!text.empty() && is_ascii_alnum(text.back()) && is_ascii_alnum(seg_text.front())) {
-    text += ' ';
-  }
-  text.append(seg_text);
-}
-
-std::string TranscribeVadSegments(const sherpa::OfflineRecognizer* recognizer,
-                                  const std::vector<std::vector<float>>& segments) {
-  std::string text;
+sherpa::Transcript TranscribeVadSegments(const sherpa::OfflineRecognizer* recognizer,
+                                         const std::vector<VadSegment>& segments) {
+  sherpa::Transcript out;
   for (const auto& segment : segments) {
-    if (!segment.empty()) {
-      AppendSegmentText(text, InferOffline(recognizer, segment));
+    if (!segment.samples.empty()) {
+      sherpa::AppendSegment(out, InferOffline(recognizer, segment.samples, true, &segment));
     }
   }
-  return text;
+  return out;
 }
 
-std::optional<std::string> ExecuteAudioInference(const sherpa::OfflineRecognizer* recognizer,
-                                                 bool vad_available, VadTrimmer* vad,
-                                                 const std::vector<float>& samples,
-                                                 std::string* error) {
+std::optional<sherpa::Transcript> ExecuteAudioInference(const sherpa::OfflineRecognizer* recognizer,
+                                                        bool vad_available, VadTrimmer* vad,
+                                                        const std::vector<float>& samples,
+                                                        std::string* error) {
   try {
     if (vad_available && vad != nullptr && vad->Available()) {
       const auto segments = vad->Segment(samples, 16000);
       if (segments.empty()) {
         VLOG_DEBUG("VAD found no speech segments, skipping ASR");
-        return std::string{};
+        return sherpa::Transcript{};
       }
       return TranscribeVadSegments(recognizer, segments);
     }
-    return InferOffline(recognizer, samples);
+    return InferOffline(recognizer, samples, true);
   } catch (const std::exception& e) {
     const double duration_sec = static_cast<double>(samples.size()) / 16000.0;
     VLOG_ERROR("sherpa-onnx offline decode exception on audio ({:.1f}s): {}", duration_sec,
@@ -633,7 +623,7 @@ public:
     // Do not touch the session's VAD or final audio buffer. Preview and final
     // inference run serially on the lane worker using separate recognizer streams.
     return [context = context_, samples = std::move(samples)] {
-      return InferOffline(&context->recognizer, samples);
+      return InferOffline(&context->recognizer, samples, false).text;
     };
   }
 
@@ -690,7 +680,7 @@ public:
     if (samples_.size() < kMinSamplesForRecognition) {
       VLOG_DEBUG("skipping ASR for short audio: {} samples ({:.1f} ms)", samples_.size(),
                  static_cast<double>(samples_.size()) * 1000.0 / 16000.0);
-      events_.push_back({RecognitionEventKind::Completed, {}, {}});
+      events_.push_back({RecognitionEventKind::Completed, {}, {}, {}});
       if (error != nullptr) {
         error->clear();
       }
@@ -698,21 +688,24 @@ public:
     }
 
     std::string inference_error;
-    auto text = ExecuteAudioInference(&context_->recognizer, context_->vad.Available(),
-                                      &context_->vad, samples_, &inference_error);
-    if (!text.has_value()) {
+    auto transcript = ExecuteAudioInference(&context_->recognizer, context_->vad.Available(),
+                                            &context_->vad, samples_, &inference_error);
+    if (!transcript.has_value()) {
       if (error != nullptr) {
         *error = inference_error;
       }
-      events_.push_back({RecognitionEventKind::Error, {}, inference_error});
-      events_.push_back({RecognitionEventKind::Completed, {}, {}});
+      events_.push_back({RecognitionEventKind::Error, {}, inference_error, {}});
+      events_.push_back({RecognitionEventKind::Completed, {}, {}, {}});
       return false;
     }
 
-    if (!text->empty()) {
-      events_.push_back({RecognitionEventKind::FinalText, std::move(*text), {}});
+    if (!transcript->text.empty()) {
+      events_.push_back({RecognitionEventKind::FinalText,
+                         std::move(transcript->text),
+                         {},
+                         std::move(transcript->tokens)});
     }
-    events_.push_back({RecognitionEventKind::Completed, {}, {}});
+    events_.push_back({RecognitionEventKind::Completed, {}, {}, {}});
     if (error != nullptr) {
       error->clear();
     }
@@ -723,7 +716,7 @@ public:
     phase_ = Phase::Cancelled;
     samples_.clear();
     events_.clear();
-    events_.push_back({RecognitionEventKind::Completed, {}, {}});
+    events_.push_back({RecognitionEventKind::Completed, {}, {}, {}});
   }
 
   std::vector<RecognitionEvent> PollEvents() override {

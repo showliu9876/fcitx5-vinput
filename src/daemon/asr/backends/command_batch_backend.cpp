@@ -37,27 +37,32 @@ RecognitionEvent BuildResultEvent(const vinput::process::CommandResult& command_
   if (command_result.launch_failed) {
     return {.kind = RecognitionEventKind::Error,
             .text = {},
-            .error = _("Command ASR provider failed to start.")};
+            .error = _("Command ASR provider failed to start."),
+            .tokens = {}};
   }
   if (command_result.timed_out) {
     return {.kind = RecognitionEventKind::Error,
             .text = {},
-            .error = _("Command ASR provider timed out.")};
+            .error = _("Command ASR provider timed out."),
+            .tokens = {}};
   }
   if (command_result.exit_code != 0) {
     VLOG_WARN("command ASR provider '{}' exited with code {}", provider_id,
               command_result.exit_code);
     return {.kind = RecognitionEventKind::Error,
             .text = {},
-            .error = _("Command ASR provider exited abnormally.")};
+            .error = _("Command ASR provider exited abnormally."),
+            .tokens = {}};
   }
   std::string text = std::string(vinput::str::Trim(command_result.stdout_text));
   if (text.empty()) {
     return {.kind = RecognitionEventKind::Error,
             .text = {},
-            .error = _("Command ASR provider returned no text.")};
+            .error = _("Command ASR provider returned no text."),
+            .tokens = {}};
   }
-  return {.kind = RecognitionEventKind::FinalText, .text = std::move(text), .error = {}};
+  return {
+      .kind = RecognitionEventKind::FinalText, .text = std::move(text), .error = {}, .tokens = {}};
 }
 
 class CommandBatchSession : public RecognitionSession {
@@ -112,7 +117,8 @@ public:
     DeliverStderr(command_result.stderr_text);
 
     events_.push_back(BuildResultEvent(command_result, provider_id_));
-    events_.push_back({.kind = RecognitionEventKind::Completed, .text = {}, .error = {}});
+    events_.push_back(
+        {.kind = RecognitionEventKind::Completed, .text = {}, .error = {}, .tokens = {}});
     if (error != nullptr) {
       if (!events_.empty() && events_.front().kind == RecognitionEventKind::Error) {
         *error = events_.front().error;
@@ -126,7 +132,7 @@ public:
   void Cancel() override {
     phase_ = Phase::Cancelled;
     pcm_.clear();
-    events_ = {{RecognitionEventKind::Completed, {}, {}}};
+    events_ = {{RecognitionEventKind::Completed, {}, {}, {}}};
   }
 
   std::vector<RecognitionEvent> PollEvents() override {

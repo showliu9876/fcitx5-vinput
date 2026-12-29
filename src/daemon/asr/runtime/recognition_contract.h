@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "common/asr/recognition_result.h"
+
 namespace vinput::daemon::asr {
 
 constexpr std::size_t kMinSamplesForRecognition = 8000;
@@ -30,6 +32,7 @@ struct RecognitionEvent {
   RecognitionEventKind kind = RecognitionEventKind::Completed;
   std::string text;
   std::string error;
+  std::vector<vinput::result::Token> tokens;
 };
 
 struct BackendCapabilities {

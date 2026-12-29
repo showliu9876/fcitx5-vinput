@@ -78,10 +78,10 @@ int64_t ComputeTrailingCutEnd(std::size_t i, const std::vector<DetectedSegment>&
   return raw_end;
 }
 
-std::vector<std::vector<float>> ExtractPaddedSegments(const std::vector<float>& samples,
-                                                      const std::vector<DetectedSegment>& detected,
-                                                      int64_t padding_samples, int64_t total_n) {
-  std::vector<std::vector<float>> raw_segments;
+std::vector<VadSlice> ExtractPaddedSegments(const std::vector<float>& samples,
+                                            const std::vector<DetectedSegment>& detected,
+                                            int64_t padding_samples, int64_t total_n) {
+  std::vector<VadSlice> raw_segments;
   raw_segments.reserve(detected.size());
 
   int64_t last_cut_end = 0;
@@ -94,8 +94,9 @@ std::vector<std::vector<float>> ExtractPaddedSegments(const std::vector<float>& 
     last_cut_end = cut_end;
 
     if (cut_end > cut_start) {
-      raw_segments.emplace_back(samples.begin() + static_cast<std::ptrdiff_t>(cut_start),
-                                samples.begin() + static_cast<std::ptrdiff_t>(cut_end));
+      const auto start = static_cast<std::size_t>(cut_start);
+      const auto length = static_cast<std::size_t>(cut_end - cut_start);
+      raw_segments.push_back({std::span<const float>(samples).subspan(start, length), start});
     }
   }
   return raw_segments;
@@ -156,11 +157,10 @@ bool VadTrimmer::Init(const std::string& model_path, int sample_rate, const std:
   return true;
 }
 
-std::vector<std::vector<float>> VadTrimmer::Segment(const std::vector<float>& samples,
-                                                    int sample_rate) {
+std::vector<VadSegment> VadTrimmer::Segment(const std::vector<float>& samples, int sample_rate) {
   const std::scoped_lock lock(mutex_);
   if (!vad_.has_value() || !vad_->Valid() || samples.empty()) {
-    return {samples};
+    return {VadSegment{.samples = samples, .ranges = {{0, samples.size()}}}};
   }
 
   auto& vad = *vad_;
@@ -177,9 +177,9 @@ std::vector<std::vector<float>> VadTrimmer::Segment(const std::vector<float>& sa
   const int64_t padding_samples =
       std::max(int64_t{0}, static_cast<int64_t>(params_.speech_pad_ms) * effective_sr / 1000);
 
-  auto raw_segments = ExtractPaddedSegments(samples, detected, padding_samples, total_n);
-  auto final_segments = CoalesceAndSliceSegments(std::move(raw_segments), effective_sr,
-                                                 params_.max_speech_duration, 0.50F);
+  const auto raw_segments = ExtractPaddedSegments(samples, detected, padding_samples, total_n);
+  auto final_segments =
+      CoalesceAndSliceSegments(raw_segments, effective_sr, params_.max_speech_duration, 0.50F);
 
   VLOG_DEBUG("VAD segmented {} samples into {} raw, {} coalesced speech segments", total_n,
              detected.size(), final_segments.size());

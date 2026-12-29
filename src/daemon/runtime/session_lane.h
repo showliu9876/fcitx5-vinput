@@ -17,6 +17,7 @@
 #include <variant>
 #include <vector>
 
+#include "common/asr/recognition_result.h"
 #include "common/client/client_command.h"
 #include "common/client/client_event.h"
 #include "common/config/core_config_types.h"
@@ -157,6 +158,8 @@ private:
     std::shared_ptr<vinput::daemon::asr::RecognitionSession> asr_session;
     vinput::daemon::asr::BackendDescriptor backend;
     std::string latest_final_text;
+    std::vector<vinput::result::Token> latest_tokens;
+    bool capture_dropped_samples = false;
     PostprocessingAction postprocessing_action = PostprocessingAction::None;
     std::shared_ptr<std::atomic<bool>> cancel_flag;
     std::optional<TimePoint> start_received_at;
@@ -193,6 +196,7 @@ private:
   struct RecognizedTextEvent {
     std::uint64_t session_id = 0;
     std::string text;
+    std::vector<vinput::result::Token> tokens;
   };
   struct EnterPostprocessingEvent {
     std::uint64_t session_id = 0;
@@ -244,8 +248,9 @@ private:
   void HandleSourceEof(const SourceEofEvent& ev);
   void HandleAsrSessionReady(AsrSessionReadyEvent& ev);
   void HandlePreviewReady(const PreviewReadyEvent& ev);
-  void HandleRecognizedText(const RecognizedTextEvent& ev);
+  void HandleRecognizedText(RecognizedTextEvent& ev);
   void HandleEnterPostprocessing(const EnterPostprocessingEvent& ev);
+  void ResolvePostprocessingAction(RecognitionPipelineResult& result);
   void HandleWorkerCompleted(WorkerCompletedEvent& ev);
 
   void DrainIncomingAudio();

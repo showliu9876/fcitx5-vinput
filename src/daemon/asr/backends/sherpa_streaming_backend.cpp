@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "common/asr/model_manager.h"
+#include "common/asr/recognition_result.h"
 #include "common/config/core_config_types.h"
 #include "common/i18n.h"
 #include "common/json/json_access.h"
@@ -29,6 +30,7 @@
 #include "daemon/asr/runtime/recognition_contract.h"
 #include "daemon/asr/sherpa_capi.h"
 #include "daemon/asr/sherpa_json_helpers.h"
+#include "daemon/asr/sherpa_tokens.h"
 
 namespace vinput::daemon::asr {
 
@@ -159,7 +161,7 @@ public:
     DecodeAvailable();
 
     AppendFinalResult();
-    events_.push_back({RecognitionEventKind::Completed, {}, {}});
+    events_.push_back({RecognitionEventKind::Completed, {}, {}, {}});
 
     if (error != nullptr) {
       error->clear();
@@ -170,7 +172,7 @@ public:
   void Cancel() override {
     phase_ = Phase::Cancelled;
     events_.clear();
-    events_.push_back({RecognitionEventKind::Completed, {}, {}});
+    events_.push_back({RecognitionEventKind::Completed, {}, {}, {}});
     Reset();
   }
 
@@ -185,14 +187,16 @@ private:
   // empty result, logs the finish-time audio stats. Split out of Finish() to
   // keep the endpoint readable and under the complexity gate.
   void AppendFinalResult() {
-    std::string text = GetCurrentText();
+    auto result = GetCurrentResult(true);
+    auto& text = result.text;
     VLOG_DEBUG("streaming finish current result bytes={}", text.size());
     if (!text.empty()) {
       if (text != last_partial_text_) {
-        events_.push_back({RecognitionEventKind::PartialText, text, {}});
+        events_.push_back({RecognitionEventKind::PartialText, text, {}, {}});
         last_partial_text_ = text;
       }
-      events_.push_back({RecognitionEventKind::FinalText, std::move(text), {}});
+      events_.push_back(
+          {RecognitionEventKind::FinalText, std::move(text), {}, std::move(result.tokens)});
       VLOG_DEBUG("streaming queued final result");
       return;
     }
@@ -220,12 +224,12 @@ private:
     while (recognizer_->IsReady(stream_)) {
       ++decode_iterations;
       recognizer_->Decode(stream_);
-      const std::string text = GetCurrentText();
+      const std::string text = GetCurrentResult(false).text;
       if (!text.empty() && text != last_partial_text_) {
         last_partial_text_ = text;
         VLOG_DEBUG("streaming partial result bytes={} decode_iterations={}", text.size(),
                    decode_iterations);
-        events_.push_back({RecognitionEventKind::PartialText, text, {}});
+        events_.push_back({RecognitionEventKind::PartialText, text, {}, {}});
       }
     }
     if (decode_iterations > 0) {
@@ -233,14 +237,16 @@ private:
     }
   }
 
-  [[nodiscard]] std::string GetCurrentText() const {
+  [[nodiscard]] sherpa::Transcript GetCurrentResult(bool final) const {
     if (!stream_.Valid() || recognizer_ == nullptr || !recognizer_->Valid()) {
       return {};
     }
 
-    std::string text = std::string(vinput::str::Trim(recognizer_->GetText(stream_)));
-    VLOG_DEBUG("streaming current result bytes={}", text.size());
-    return text;
+    auto result = recognizer_->GetResult(stream_, final);
+    result.text = vinput::str::Trim(result.text);
+    vinput::result::TrimTokenEdges(result.tokens);
+    VLOG_DEBUG("streaming current result bytes={}", result.text.size());
+    return result;
   }
 
   void Reset() {

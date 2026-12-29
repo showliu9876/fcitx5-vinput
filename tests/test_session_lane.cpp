@@ -140,6 +140,7 @@ public:
     bool mid_session_final_emitted = false;
     std::string mid_session_final_text;
     std::string finish_text = "ok";
+    std::vector<vinput::result::Token> finish_tokens;
     std::function<PreviewJob(std::span<const int16_t>)> make_preview;
   };
 
@@ -163,7 +164,7 @@ public:
     state_->received_pcm.insert(state_->received_pcm.end(), pcm.begin(), pcm.end());
     if (!state_->mid_session_final_emitted && !state_->mid_session_final_text.empty()) {
       state_->mid_session_final_emitted = true;
-      events_.push_back({RecognitionEventKind::FinalText, state_->mid_session_final_text, {}});
+      events_.push_back({RecognitionEventKind::FinalText, state_->mid_session_final_text, {}, {}});
     }
     return true;
   }
@@ -191,8 +192,9 @@ public:
       return false;
     }
     state_->finished = true;
-    events_.push_back({RecognitionEventKind::FinalText, state_->finish_text, {}});
-    events_.push_back({RecognitionEventKind::Completed, {}, {}});
+    events_.push_back(
+        {RecognitionEventKind::FinalText, state_->finish_text, {}, state_->finish_tokens});
+    events_.push_back({RecognitionEventKind::Completed, {}, {}, {}});
     return true;
   }
 
@@ -878,6 +880,7 @@ void TestStreamingMidSessionFinalUpdatedByFinishTail() {
   auto session_state = std::make_shared<ScriptedSession::SharedState>();
   session_state->mid_session_final_text = "first part";
   session_state->finish_text = "first part tail";
+  session_state->finish_tokens = {{"first", 0}, {" part", 100}, {" tail", 510}};
 
   SessionLaneDependencies deps{
       .audio_source = &source,
@@ -921,7 +924,10 @@ void TestStreamingMidSessionFinalUpdatedByFinishTail() {
     TEST_ASSERT(session_state->received_pcm.size() == 8800);
   }
   TEST_ASSERT(sink.Results().size() == 1);
-  TEST_ASSERT(sink.Results()[0].first.commitText == "first part tail");
+  const auto payload = sink.Results()[0].first;
+  TEST_ASSERT(payload.commitText == "first part tail");
+  TEST_ASSERT(payload.raw_tokens.size() == 3);
+  TEST_ASSERT(payload.raw_tokens.back().offset_ms == 510);
 }
 
 void TestAllZeroCaptureWarningNotification() {

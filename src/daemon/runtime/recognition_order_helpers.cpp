@@ -48,15 +48,16 @@ bool PushChunkedPcm(vinput::daemon::asr::RecognitionSession& session, std::vecto
 
 } // namespace
 
-void CollectFinishEvents(const std::vector<vinput::daemon::asr::RecognitionEvent>& events,
-                         std::string& final_text, std::string& error_out, bool& ok) {
-  for (const auto& event : events) {
+void CollectFinishEvents(std::vector<vinput::daemon::asr::RecognitionEvent> events,
+                         vinput::daemon::asr::RecognitionEvent& final_event, std::string& error_out,
+                         bool& ok) {
+  for (auto& event : events) {
     switch (event.kind) {
     case vinput::daemon::asr::RecognitionEventKind::PartialText:
     case vinput::daemon::asr::RecognitionEventKind::Completed:
       break;
     case vinput::daemon::asr::RecognitionEventKind::FinalText:
-      final_text = event.text;
+      final_event = std::move(event);
       break;
     case vinput::daemon::asr::RecognitionEventKind::Error:
       ok = false;

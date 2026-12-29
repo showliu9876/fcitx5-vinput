@@ -7,9 +7,11 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "common/asr/recognition_result.h"
+#include "common/utils/string_utils.h"
 
 namespace vinput::client {
 
@@ -44,9 +46,52 @@ struct PartialWire {
   bool ime = true;
 };
 
+using Tokens = std::vector<vinput::result::Token>;
+
+bool ConsumeToken(std::string_view& remaining, std::string_view piece) {
+  if (piece.empty() || !remaining.starts_with(piece)) {
+    return false;
+  }
+  remaining.remove_prefix(piece.size());
+  // A byte-level token must not split a UTF-8 code point.
+  return remaining.empty() || (static_cast<std::uint8_t>(remaining.front()) & 0xC0U) != 0x80U;
+}
+
+std::optional<Tokens> CandidateTokens(const Tokens& raw_tokens, std::string_view remaining,
+                                      const AudioTimeRange& audio) {
+  if (raw_tokens.empty() || audio.start_ms < 0 || audio.end_ms <= audio.start_ms) {
+    return std::nullopt;
+  }
+  Tokens tokens = raw_tokens;
+  // Postprocessing trims the raw candidate. Plain offline dictation preserves its edges.
+  if (vinput::str::Trim(remaining).size() == remaining.size()) {
+    vinput::result::TrimTokenEdges(tokens);
+  }
+  int64_t last = -1;
+  for (auto& token : tokens) {
+    if (!ConsumeToken(remaining, token.text)) {
+      return std::nullopt;
+    }
+    token.text = SanitizeText(token.text);
+    if (token.offset_ms.has_value()) {
+      const auto ms = *token.offset_ms;
+      if (ms < 0 || ms >= audio.end_ms - audio.start_ms || ms < last) {
+        token.offset_ms.reset();
+      } else {
+        last = ms;
+      }
+    }
+  }
+  if (!remaining.empty() || last < 0) {
+    return std::nullopt;
+  }
+  return tokens;
+}
+
 struct CandidateWire {
   std::string text;
   std::string source;
+  std::optional<Tokens> tokens;
 };
 
 struct CommittedWire {
@@ -72,9 +117,15 @@ template <> struct glz::meta<vinput::client::PartialWire> {
   static constexpr auto value = object("type", &T::type, "text", &T::text, "ime", &T::ime);
 };
 
+template <> struct glz::meta<vinput::result::Token> {
+  using T = vinput::result::Token;
+  static constexpr auto value = object("text", &T::text, "offset_ms", &T::offset_ms);
+};
+
 template <> struct glz::meta<vinput::client::CandidateWire> {
   using T = vinput::client::CandidateWire;
-  static constexpr auto value = object("text", &T::text, "source", &T::source);
+  static constexpr auto value =
+      object("text", &T::text, "source", &T::source, "tokens", &T::tokens);
 };
 
 template <> struct glz::meta<vinput::client::CommittedWire> {
@@ -122,7 +173,18 @@ std::string SerializeCommittedEvent(const vinput::result::Payload& payload, bool
     wire.candidates.push_back(CandidateWire{
         .text = SanitizeText(cand.text),
         .source = cand.source,
+        .tokens = audio.has_value() && cand.source == vinput::result::kSourceRaw
+                      ? CandidateTokens(payload.raw_tokens, cand.text, *audio)
+                      : std::nullopt,
     });
+  }
+  // Plain dictation bypasses the postprocessor and has no candidates. Leave
+  // that legacy representation intact unless a timed raw transcript is available.
+  if (wire.candidates.empty() && audio.has_value()) {
+    auto tokens = CandidateTokens(payload.raw_tokens, payload.commitText, *audio);
+    if (tokens.has_value()) {
+      wire.candidates.push_back({wire.text, vinput::result::kSourceRaw, std::move(tokens)});
+    }
   }
   std::string out;
   if (bool(glz::write_json(wire, out))) {

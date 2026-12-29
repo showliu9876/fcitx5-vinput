@@ -21,6 +21,8 @@
 #include <utility>
 #include <vector>
 
+#include "common/client/client_command.h"
+#include "common/client/client_event.h"
 #include "common/config/core_config_types.h"
 #include "common/dbus/dbus_interface.h"
 #include "common/utils/time_utils.h"
@@ -31,6 +33,7 @@
 #include "daemon/audio/audio_input_source.h"
 #include "daemon/audio/mock_audio_input_source.h"
 #include "daemon/audio/output_ducker.h"
+#include "daemon/runtime/continuous_caption_runner.h"
 #include "daemon/runtime/lane_supervisor.h"
 #include "daemon/runtime/recognition_pipeline.h"
 
@@ -72,8 +75,8 @@ public:
     if (finished_samples_ != nullptr) {
       *finished_samples_ = sample_count_;
     }
-    events_.push_back({RecognitionEventKind::FinalText, text_, {}});
-    events_.push_back({RecognitionEventKind::Completed, {}, {}});
+    events_.push_back({RecognitionEventKind::FinalText, text_, {}, {{text_, 40}}});
+    events_.push_back({RecognitionEventKind::Completed, {}, {}, {}});
     return true;
   }
 
@@ -103,7 +106,7 @@ public:
 
   std::vector<int16_t> StopAndDrain() override {
     if (first_ns_ == 0) {
-      // Simulate the first buffer arriving between DrainAvailable() and StopAndDrain().
+      // Simulate the first buffer arriving just as capture stops.
       first_ns_ = vinput::time::SteadyNowNs();
     }
     recording_ = false;
@@ -778,6 +781,8 @@ void TestContinuousHeadless(AudioDeliveryMode delivery) {
   const auto end = stamp(commits[0], R"("end_ms":)");
   TEST_ASSERT(end - stamp(commits[0], R"("start_ms":)") == 2500);
   TEST_ASSERT(stamp(commits[1], R"("start_ms":)") == end);
+  TEST_ASSERT(commits[0].find(R"("tokens":[{"text":"caption","offset_ms":40}])") !=
+              std::string::npos);
   TEST_ASSERT(stamp(commits[1], R"("end_ms":)") == end + 2200);
 
   mic->PushSamples(voice);
@@ -813,6 +818,7 @@ void TestContinuousHeadless(AudioDeliveryMode delivery) {
   TEST_ASSERT(commits.size() == 6);
   TEST_ASSERT(commits.back().find("hello") != std::string::npos);
   TEST_ASSERT(commits.back().find("start_ms") == std::string::npos);
+  TEST_ASSERT(commits.back().find("tokens") == std::string::npos);
   TEST_ASSERT(std::ranges::any_of(all_lines, [](const auto& line) {
     return line.find(R"("type":"partial")") != std::string::npos &&
            line.find("live") != std::string::npos;
@@ -820,6 +826,90 @@ void TestContinuousHeadless(AudioDeliveryMode delivery) {
   running = false;
   supervisor.FlushDeferredActions();
   TEST_ASSERT(supervisor.HeadlessLaneCount() == 0);
+}
+
+void TestContinuousDroppedTokenTiming() {
+  class Capture final : public MockAudioInputSource {
+  public:
+    Capture() : MockAudioInputSource(3) {}
+
+    std::size_t DrainAvailable(SampleConsumer consumer) override {
+      const auto count = MockAudioInputSource::DrainAvailable(std::move(consumer));
+      // Model a producer overflow after the read snapshot but before TakeDroppedSamples().
+      if (std::exchange(overflow_on_read, false)) {
+        PushSamples(std::vector<int16_t>(51200, 2048));
+      }
+      return count;
+    }
+
+    bool overflow_on_read = false;
+  };
+
+  std::vector<std::string> commits;
+  vinput::daemon::runtime::ContinuousCaptionDependencies deps;
+  auto source = std::make_unique<Capture>();
+  auto* mic = source.get();
+  deps.capture = std::move(source);
+  deps.load_config = [] { return MakeConfig(false); };
+  deps.create_asr_session = [](const CoreConfig&, BackendDescriptor* desc, std::string*,
+                               const std::function<void()>&) {
+    desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
+    return std::make_unique<FakeSession>("caption");
+  };
+  deps.on_result = [&](const auto& payload, const auto& audio) {
+    commits.push_back(vinput::client::SerializeCommittedEvent(payload, false, audio));
+  };
+  vinput::daemon::runtime::ContinuousCaptionRunner runner(std::move(deps));
+  vinput::client::StartCommand command;
+  command.ime = false;
+  command.continuous = true;
+  TEST_ASSERT(runner.Start(command, false));
+
+  const std::vector<int16_t> voice(16000, 2048);
+  const std::vector<int16_t> silence(19200, 0);
+  const auto overflow = [&] {
+    mic->PushSamples(silence);
+    mic->PushSamples(voice);
+    mic->PushSamples(voice);
+    TEST_ASSERT(mic->DroppedSamples() == 3200);
+  };
+  mic->PushSamples(voice);
+  runner.Poll();
+  // This drain closes one utterance and leaves another open until the next Feed.
+  overflow();
+  runner.Poll();
+  mic->PushSamples(voice);
+  runner.Poll();
+  runner.SetPaused(true);
+  runner.SetPaused(false);
+  mic->PushSamples(voice);
+  runner.SetPaused(true);
+  runner.SetPaused(false);
+  // The overflow belongs to audio still in the ring. Its flag must survive the next drain.
+  mic->overflow_on_read = true;
+  runner.Poll();
+  runner.Poll();
+  runner.SetPaused(true);
+  runner.SetPaused(false);
+  // A drop first observed during stop must also cover the final Flush.
+  overflow();
+  runner.RequestStop({});
+  for (int i = 0; i < 200 && !runner.HasFinished(); ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  runner.Poll();
+  TEST_ASSERT(commits.size() == 6);
+  for (const auto& line : commits) {
+    TEST_ASSERT(line.find(R"("text":"caption")") != std::string::npos);
+    TEST_ASSERT(line.find("start_ms") != std::string::npos);
+    TEST_ASSERT(line.find("end_ms") != std::string::npos);
+  }
+  TEST_ASSERT(commits[0].find("tokens") == std::string::npos);
+  TEST_ASSERT(commits[1].find("tokens") == std::string::npos);
+  TEST_ASSERT(commits[2].find(R"("offset_ms":40)") != std::string::npos);
+  TEST_ASSERT(commits[3].find(R"("offset_ms":40)") != std::string::npos);
+  TEST_ASSERT(commits[4].find("tokens") == std::string::npos);
+  TEST_ASSERT(commits[5].find("tokens") == std::string::npos);
 }
 
 void TestContinuousStopAppliesFirstBufferTimestamp() {
@@ -1089,6 +1179,7 @@ int main() {
   std::printf("Running test_lane_supervisor...\n");
   TestContinuousHeadless(AudioDeliveryMode::Buffered);
   TestContinuousHeadless(AudioDeliveryMode::Chunked);
+  TestContinuousDroppedTokenTiming();
   TestContinuousStopAppliesFirstBufferTimestamp();
   TestContinuousRestartWhileWorkerBusy();
   TestExitedClientDefersBlockedLaneReclaim();

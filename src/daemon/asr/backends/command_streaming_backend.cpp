@@ -15,6 +15,7 @@
 #include <glaze/json/json_t.hpp>
 #include <glaze/json/read.hpp>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -26,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "common/asr/recognition_result.h"
 #include "common/config/core_config_types.h"
 #include "common/i18n.h"
 #include "common/json/json_access.h"
@@ -50,6 +52,40 @@ constexpr int kPollSliceMs = 50;
 constexpr int kDefaultAwaitFinalTimeoutMs = 10000;
 constexpr int kFinishGraceMarginMs = 2000;
 constexpr int kMaxFinishGraceMs = 3600000;
+
+std::vector<vinput::result::Token> ReadFinalTokens(const glz::json_t& payload,
+                                                   std::string_view text) {
+  const auto* node = vinput::json::Find(payload, "tokens");
+  if (node == nullptr) {
+    return {};
+  }
+  const auto* pieces = node->get_if<glz::json_t::array_t>();
+  if (pieces == nullptr || pieces->size() > text.size()) {
+    return {};
+  }
+  std::vector<vinput::result::Token> tokens;
+  tokens.reserve(pieces->size());
+  for (const auto& piece : *pieces) {
+    auto value = vinput::json::String(piece, "text");
+    if (value.empty() || !text.starts_with(value)) {
+      return {};
+    }
+    text.remove_prefix(value.size());
+    const double offset = vinput::json::Number(piece, "offset_ms", -1);
+    std::optional<int64_t> ms;
+    if (offset >= 0 && offset < static_cast<double>(std::numeric_limits<int64_t>::max()) &&
+        std::trunc(offset) == offset) {
+      ms = static_cast<int64_t>(offset);
+    }
+    tokens.push_back({std::move(value), ms});
+  }
+  if (!text.empty()) {
+    return {};
+  }
+  // Validate the provider's exact wire text before trimming the final transcript.
+  vinput::result::TrimTokenEdges(tokens);
+  return tokens;
+}
 
 bool HasTimedOut(Clock::time_point deadline) {
   return Clock::now() >= deadline;
@@ -525,17 +561,18 @@ private:
           std::string(vinput::str::Trim(vinput::json::String(payload, "text")));
       if (!text.empty() && text != last_partial_text_) {
         last_partial_text_ = text;
-        events_.push_back({RecognitionEventKind::PartialText, text, {}});
+        events_.push_back({RecognitionEventKind::PartialText, text, {}, {}});
       }
       return true;
     }
     if (type == "final") {
-      const std::string text =
-          std::string(vinput::str::Trim(vinput::json::String(payload, "text")));
+      const auto raw = vinput::json::String(payload, "text");
+      const std::string text(vinput::str::Trim(raw));
       if (!text.empty()) {
         saw_final_text_ = true;
         last_partial_text_.clear();
-        events_.push_back({RecognitionEventKind::FinalText, text, {}});
+        events_.push_back(
+            {RecognitionEventKind::FinalText, text, {}, ReadFinalTokens(payload, raw)});
       }
       return true;
     }
@@ -552,7 +589,7 @@ private:
     if (!first_error_.has_value()) {
       first_error_ = message;
     }
-    events_.push_back({RecognitionEventKind::Error, {}, std::move(message)});
+    events_.push_back({RecognitionEventKind::Error, {}, std::move(message), {}});
   }
 
   void QueueCompleted() {
@@ -560,7 +597,7 @@ private:
       return;
     }
     completed_emitted_ = true;
-    events_.push_back({RecognitionEventKind::Completed, {}, {}});
+    events_.push_back({RecognitionEventKind::Completed, {}, {}, {}});
   }
 
   void Terminate() {

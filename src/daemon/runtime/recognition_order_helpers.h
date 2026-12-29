@@ -9,8 +9,9 @@
 namespace vinput::daemon::runtime {
 
 // Collects final text and terminal error state from recognition events returned after Finish().
-void CollectFinishEvents(const std::vector<vinput::daemon::asr::RecognitionEvent>& events,
-                         std::string& final_text, std::string& error_out, bool& ok);
+void CollectFinishEvents(std::vector<vinput::daemon::asr::RecognitionEvent> events,
+                         vinput::daemon::asr::RecognitionEvent& final_event, std::string& error_out,
+                         bool& ok);
 
 // Pushes captured PCM to a recognition session according to delivery mode and normalization.
 // Clears `pcm` as samples are consumed.

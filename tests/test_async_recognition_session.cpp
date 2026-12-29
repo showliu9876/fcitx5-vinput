@@ -68,7 +68,8 @@ public:
       return false;
     }
     state_->received.insert(state_->received.end(), pcm.begin(), pcm.end());
-    pending_.push_back({.kind = RecognitionEventKind::PartialText, .text = "p", .error = {}});
+    pending_.push_back(
+        {.kind = RecognitionEventKind::PartialText, .text = "p", .error = {}, .tokens = {}});
     if (error != nullptr) {
       error->clear();
     }
@@ -87,10 +88,12 @@ public:
       if (error != nullptr) {
         *error = "fake backend finish failed.";
       }
-      pending_.push_back({.kind = RecognitionEventKind::Completed, .text = {}, .error = {}});
+      pending_.push_back(
+          {.kind = RecognitionEventKind::Completed, .text = {}, .error = {}, .tokens = {}});
       return false;
     }
-    pending_.push_back({.kind = RecognitionEventKind::Completed, .text = {}, .error = {}});
+    pending_.push_back(
+        {.kind = RecognitionEventKind::Completed, .text = {}, .error = {}, .tokens = {}});
     if (error != nullptr) {
       error->clear();
     }
@@ -100,7 +103,8 @@ public:
   void Cancel() override {
     const std::scoped_lock lock(state_->mutex);
     ++state_->cancel_calls;
-    pending_.push_back({.kind = RecognitionEventKind::Completed, .text = {}, .error = {}});
+    pending_.push_back(
+        {.kind = RecognitionEventKind::Completed, .text = {}, .error = {}, .tokens = {}});
   }
 
   std::vector<RecognitionEvent> PollEvents() override {

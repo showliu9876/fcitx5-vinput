@@ -15,13 +15,40 @@
 // non-copyable object. The bodies are thin one-line forwards, so this is
 // header-only.
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <sherpa-onnx/c-api/c-api.h>
+#include <span>
 #include <string>
 #include <vector>
 
+#include "common/utils/scope_guard.h"
+
+#include "daemon/asr/sherpa_tokens.h"
+#include "daemon/asr/vad_segmentation.h"
+
 namespace vinput::daemon::asr::sherpa {
+
+template <typename Result>
+Transcript CopyResult(const Result& result, bool final, const VadSegment* segment = nullptr) {
+  Transcript out;
+  if (result.text == nullptr) {
+    return out;
+  }
+  out.text = result.text;
+  if (!final || result.count <= 0 || result.tokens_arr == nullptr || result.timestamps == nullptr) {
+    return out;
+  }
+  const auto count = static_cast<std::size_t>(result.count);
+  const std::span<const char* const> pieces(result.tokens_arr, count);
+  if (std::ranges::find(pieces, nullptr) != pieces.end()) {
+    return out;
+  }
+  out.tokens = AlignTokens(out.text, pieces, std::span(result.timestamps, count), segment);
+  return out;
+}
 
 struct SpeechSegment {
   int64_t start = 0;
@@ -108,16 +135,15 @@ public:
   void Decode(const OfflineStream& stream) const {
     SherpaOnnxDecodeOfflineStream(handle_, stream.handle_);
   }
-  [[nodiscard]] static std::string GetText(const OfflineStream& stream) {
+  [[nodiscard]] static Transcript GetResult(const OfflineStream& stream, bool final,
+                                            const VadSegment* segment) {
     const auto* result = SherpaOnnxGetOfflineStreamResult(stream.handle_);
-    std::string text;
-    if (result != nullptr && result->text != nullptr) {
-      text = result->text;
+    if (result == nullptr) {
+      return {};
     }
-    if (result != nullptr) {
-      SherpaOnnxDestroyOfflineRecognizerResult(result);
-    }
-    return text;
+    const auto cleanup =
+        vinput::MakeScopeExit([result] { SherpaOnnxDestroyOfflineRecognizerResult(result); });
+    return CopyResult(*result, final, segment);
   }
 
 private:
@@ -210,16 +236,14 @@ public:
   void Decode(const OnlineStream& stream) const {
     SherpaOnnxDecodeOnlineStream(handle_, stream.handle_);
   }
-  [[nodiscard]] std::string GetText(const OnlineStream& stream) const {
+  [[nodiscard]] Transcript GetResult(const OnlineStream& stream, bool final) const {
     const auto* result = SherpaOnnxGetOnlineStreamResult(handle_, stream.handle_);
-    std::string text;
-    if (result != nullptr && result->text != nullptr) {
-      text = result->text;
+    if (result == nullptr) {
+      return {};
     }
-    if (result != nullptr) {
-      SherpaOnnxDestroyOnlineRecognizerResult(result);
-    }
-    return text;
+    const auto cleanup =
+        vinput::MakeScopeExit([result] { SherpaOnnxDestroyOnlineRecognizerResult(result); });
+    return CopyResult(*result, final);
   }
 
 private:

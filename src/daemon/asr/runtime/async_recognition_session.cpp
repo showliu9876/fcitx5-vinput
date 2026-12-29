@@ -187,7 +187,7 @@ void AsyncRecognitionSession::EnsureErrorEvent(std::vector<RecognitionEvent>& ev
     const bool in_queue = std::ranges::any_of(
         events_, [](const RecognitionEvent& ev) { return ev.kind == RecognitionEventKind::Error; });
     if (!in_queue) {
-      events.push_back({RecognitionEventKind::Error, {}, error_});
+      events.push_back({RecognitionEventKind::Error, {}, error_, {}});
     }
     error_emitted_ = true;
   }

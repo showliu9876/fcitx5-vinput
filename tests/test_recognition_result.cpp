@@ -26,6 +26,7 @@ void TestRoundTrip() {
               Candidate{.text = "Hello world", .source = kSourceRaw},
               Candidate{.text = "Hello World!", .source = kSourceLlm},
           },
+      .raw_tokens = {},
   };
 
   const std::string json_str = Serialize(original);

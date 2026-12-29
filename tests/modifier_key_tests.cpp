@@ -576,8 +576,8 @@ void TestInjectedPartialAndFocusTracking(fcitx::Instance& instance, TestInputCon
   expect(engine.isRecordingActive(), "Recording state should be active");
 
   // Simulate an injected final recognition result while recording is active
-  const std::string final_payload = vinput::result::Serialize(
-      vinput::result::Payload{.commitText = "concurrent commit", .candidates = {}});
+  const std::string final_payload = vinput::result::Serialize(vinput::result::Payload{
+      .commitText = "concurrent commit", .candidates = {}, .raw_tokens = {}});
   engine.handleRecognitionResultPayload(final_payload);
 
   expect(ic.last_committed == "concurrent commit",
@@ -610,7 +610,7 @@ void TestInjectedPartialAndFocusTracking(fcitx::Instance& instance, TestInputCon
 
   // Final arrives from mobile
   const std::string final_for_b = vinput::result::Serialize(
-      vinput::result::Payload{.commitText = "committed to B", .candidates = {}});
+      vinput::result::Payload{.commitText = "committed to B", .candidates = {}, .raw_tokens = {}});
   engine.handleRecognitionResultPayload(final_for_b);
   expect(icB.last_committed == "committed to B", "Final must commit to focused icB");
   expect(icA.last_committed.empty(), "Blurred icA must not receive commit");
@@ -623,6 +623,7 @@ void TestInjectedPartialAndFocusTracking(fcitx::Instance& instance, TestInputCon
               vinput::result::Candidate{.text = "choice 1", .source = vinput::result::kSourceRaw},
               vinput::result::Candidate{.text = "choice 2", .source = vinput::result::kSourceLlm},
           },
+      .raw_tokens = {},
   });
   engine.handleRecognitionResultPayload(multi_cand_payload);
   expect(icB.inputPanel().candidateList() != nullptr,
@@ -696,6 +697,7 @@ void TestContextJournalAppField(fcitx::Instance& instance) {
         .commitText = "Formatted text.",
         .candidates = {vinput::result::Candidate{.text = "Formatted text.",
                                                  .source = vinput::result::kSourceLlm}},
+        .raw_tokens = {},
     });
     scoped_engine.handleRecognitionResultPayload(direct_llm);
 
@@ -709,6 +711,7 @@ void TestContextJournalAppField(fcitx::Instance& instance) {
                 vinput::result::Candidate{.text = "polished speech",
                                           .source = vinput::result::kSourceLlm},
             },
+        .raw_tokens = {},
     });
     scoped_engine.handleRecognitionResultPayload(multi_cand);
     scoped_engine.selectResultCandidate(1, &ic_browser);
