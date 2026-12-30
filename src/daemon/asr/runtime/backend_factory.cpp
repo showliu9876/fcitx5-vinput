@@ -106,19 +106,4 @@ CreateBackend(const CoreConfig& config, std::string* error,
   return nullptr;
 }
 
-bool DescribeActiveBackend(const CoreConfig& config, BackendDescriptor* descriptor,
-                           std::string* error) {
-  auto backend = CreateBackend(config, error);
-  if (!backend) {
-    return false;
-  }
-  if (descriptor != nullptr) {
-    *descriptor = backend->Describe();
-  }
-  if (error != nullptr) {
-    error->clear();
-  }
-  return true;
-}
-
 } // namespace vinput::daemon::asr

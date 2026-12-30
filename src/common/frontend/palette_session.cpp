@@ -16,9 +16,10 @@
 
 #include "config.h"
 #if VINPUT_ENABLE_LOCAL_ASR
-#include "common/asr/model_manager.h"
 #include "common/frontend/palette_core.h"
 #endif
+#include "common/asr/model_manager.h"
+#include "common/asr/selection.h"
 #include "common/client/client_manager.h"
 #include "common/config/core_config.h"
 #include "common/config/core_config_types.h"
@@ -306,23 +307,9 @@ void AppendClientGroup(const std::vector<ClientSpec>& clients, bool is_trigger,
 PaletteActionOutcome ExecuteAsr(const PaletteItem& item, const PaletteBackendOps& ops) {
   auto config = LoadCoreConfig();
   const std::string display_title = PaletteItemDisplayTitle(item);
-#if !VINPUT_ENABLE_LOCAL_ASR
-  const auto* prov = CoreConfigView(config).AsrProvider(item.provider_id);
-  if (prov != nullptr && std::holds_alternative<LocalAsrProvider>(*prov)) {
-    const std::string title = (item.model_id.empty() && !item.title.empty())
-                                  ? item.title
-                                  : vinput::registry::LoadCachedTitle(item.provider_id);
-    return PaletteError{.message = fmt::sprintf(_("ASR provider '%s' is a local provider, which is "
-                                                  "not supported in this Lite build."),
-                                                title.c_str())};
-  }
-#endif
-  config.asr.activeProvider = item.provider_id;
-  if (!item.model_id.empty()) {
-    std::string err;
-    if (!SetPreferredLocalModel(&config, item.model_id, &err)) {
-      return PaletteError{.message = err};
-    }
+  const ModelManager models;
+  if (auto selected = vinput::asr::ApplySelection(config, item.id, models); !selected) {
+    return PaletteError{.message = std::move(selected).error()};
   }
   if (!SaveCoreConfig(config)) {
     return PaletteError{.message = _("Failed to save ASR config.")};

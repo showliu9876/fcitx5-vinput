@@ -1,15 +1,20 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <span>
 #include <string>
+#include <thread>
 #include <vector>
 
+#include "common/asr/model_manager.h"
 #include "common/config/core_config_types.h"
 #include "common/notify/notification_bridge.h"
+#include "common/utils/expected.h"
 
 #include "daemon/asr/backends/command_batch_backend.h"
 #include "daemon/asr/runtime/recognition_contract.h"
+#include "daemon/asr/runtime/recognition_session_manager.h"
 
 #include "scoped_xdg_config.h"
 
@@ -20,6 +25,91 @@ void ExpectTrue(bool condition, const std::string& message) {
     std::cerr << "ExpectTrue failed: " << message << "\n";
     std::abort();
   }
+}
+
+void TestSessionBindings() {
+  using vinput::daemon::asr::RecognitionSessionManager;
+  using vinput::daemon::asr::SessionOpenErrorKind;
+  RecognitionSessionManager manager;
+  const ModelManager models;
+  CoreConfig config;
+  CommandAsrProvider primary_cmd;
+  primary_cmd.id = "primary";
+  primary_cmd.command = "/bin/true";
+  CommandAsrProvider secondary_cmd = primary_cmd;
+  secondary_cmd.id = "secondary";
+  CommandAsrProvider broken_cmd;
+  broken_cmd.id = "broken";
+  broken_cmd.command = "";
+  config.asr.providers = {primary_cmd, secondary_cmd, broken_cmd};
+  config.asr.activeProvider = primary_cmd.id;
+  std::string error;
+  ExpectTrue(manager.Initialize(config, &error), "Initialize primary backend");
+  const auto before = manager.GetReloadSnapshot();
+
+  auto first = manager.SelectSession(config, secondary_cmd.id, models);
+  auto second = manager.SelectSession(config, secondary_cmd.id, models);
+  ExpectTrue(first.has_value() && second.has_value(), "Select matching explicit providers");
+  ExpectTrue(manager.ActiveSharedBackendCount() == 0, "Explicit backend must load lazily");
+
+  const auto open_secondary = [](const auto& selected) {
+    auto opened = selected->create_session({});
+    ExpectTrue(opened.has_value() && opened->session != nullptr &&
+                   opened->descriptor.provider_id == "secondary",
+               "Open independent session from shared selection");
+  };
+  std::thread concurrent([&] { open_secondary(first); });
+  open_secondary(second);
+  concurrent.join();
+  ExpectTrue(manager.ActiveSharedBackendCount() == 1,
+             "Matching explicit selections share one backend");
+
+  {
+    auto primary_sel = manager.SelectSession(config, primary_cmd.id, models);
+    ExpectTrue(primary_sel.has_value(), "Select provider matching effective backend");
+    auto primary_opened = primary_sel->create_session({});
+    ExpectTrue(primary_opened.has_value() && primary_opened->descriptor.provider_id == "primary",
+               "Reuse effective backend when signature matches");
+  }
+
+  secondary_cmd.env["VINPUT_ASR_TOKEN_TIMESTAMPS"] = "true";
+  config.asr.providers = {primary_cmd, secondary_cmd, broken_cmd};
+  {
+    auto env_variant = manager.SelectSession(config, secondary_cmd.id, models);
+    ExpectTrue(env_variant.has_value(), "Select provider with changed environment");
+    auto env_opened = env_variant->create_session({});
+    ExpectTrue(env_opened.has_value(), "Open session for changed environment");
+    ExpectTrue(manager.ActiveSharedBackendCount() == 2,
+               "New environment requires a distinct shared backend");
+  }
+
+  auto broken = manager.SelectSession(config, broken_cmd.id, models);
+  ExpectTrue(broken.has_value(), "Configured empty-command provider defers failure to load");
+  auto broken_opened = broken->create_session({});
+  ExpectTrue(!broken_opened.has_value() &&
+                 broken_opened.error().kind == SessionOpenErrorKind::BackendLoadFailed &&
+                 !broken_opened.error().message.empty(),
+             "Report BackendLoadFailed on broken explicit override");
+  ExpectTrue(manager.ActiveSharedBackendCount() == 1,
+             "Evict failed backend slot immediately so retries do not reuse it");
+
+  auto default_opened = manager.OpenSession({});
+  ExpectTrue(default_opened.has_value() && default_opened->session != nullptr &&
+                 default_opened->descriptor.provider_id == "primary",
+             "Keep effective backend untouched");
+  const auto after = manager.GetReloadSnapshot();
+  ExpectTrue(before.target_signature == after.target_signature &&
+                 before.effective_signature == after.effective_signature &&
+                 after.last_error.empty(),
+             "Overrides must leave global reload state alone");
+
+  first = vinput::UnexpectedError("");
+  ExpectTrue(manager.ActiveSharedBackendCount() == 1,
+             "Keep shared backend while another selection owns it");
+  open_secondary(second);
+  second = vinput::UnexpectedError("");
+  ExpectTrue(manager.ActiveSharedBackendCount() == 0,
+             "Release shared backend immediately when last owner exits");
 }
 
 void TestEmptyCommandRejected() {
@@ -251,6 +341,7 @@ void TestStderrLocalizedTitleFromCache() {
 
 int main() {
   std::cout << "Running command batch tests...\n";
+  TestSessionBindings();
   TestEmptyCommandRejected();
   TestNormalExecution();
   TestStderrPipedToNotificationBridge();

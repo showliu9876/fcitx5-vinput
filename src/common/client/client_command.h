@@ -14,6 +14,7 @@ struct StartCommand {
   std::string selected_text;
   std::string capture_device;
   bool continuous = false;
+  std::string asr; // Explicit /asr resource ID, or empty for the effective backend.
 };
 
 struct StopCommand {

@@ -79,6 +79,7 @@ public:
   [[nodiscard]] vinput::Expected<void> Remove(const std::string& model_id) const;
   // Normalize base_dir (expand ~)
   static std::filesystem::path NormalizeBaseDir(const std::string& raw_path);
+  [[nodiscard]] static bool IsModelNamespace(std::string_view id);
   static std::filesystem::path RelativePathForId(std::string_view model_id);
   static std::string IdFromRelativePath(const std::filesystem::path& relative_path);
   [[nodiscard]] std::filesystem::path ModelDir(std::string_view model_id) const;

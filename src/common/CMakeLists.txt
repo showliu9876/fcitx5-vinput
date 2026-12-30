@@ -15,6 +15,7 @@ set(VINPUT_CONFIG_SOURCES
     client/client_event.cpp
     asr/recognition_result.cpp
     asr/model_manager.cpp
+    asr/selection.cpp
     registry/registry_i18n.cpp
     i18n.cpp
     utils/path_utils.cpp

@@ -27,6 +27,7 @@
 #include "common/config/core_config_types.h"
 #include "common/dbus/dbus_interface.h"
 #include "common/notify/notification_bridge.h"
+#include "common/utils/expected.h"
 #include "common/utils/time_utils.h"
 #include "common/utils/unique_fd.h"
 
@@ -53,10 +54,13 @@ void AssertTrue(bool condition, const char* message, const char* file, int line)
 
 using vinput::daemon::asr::AudioDeliveryMode;
 using vinput::daemon::asr::BackendDescriptor;
+using vinput::daemon::asr::OpenedRecognitionSession;
 using vinput::daemon::asr::RecognitionEvent;
 using vinput::daemon::asr::RecognitionEventKind;
 using vinput::daemon::asr::RecognitionSession;
 using vinput::daemon::asr::RecognitionSessionManager;
+using vinput::daemon::asr::SessionOpenError;
+using vinput::daemon::asr::SessionOpenErrorKind;
 using vinput::daemon::audio::AudioInputSource;
 using vinput::daemon::audio::FakeVolumeAdapter;
 using vinput::daemon::audio::MockAudioInputSource;
@@ -64,6 +68,13 @@ using vinput::daemon::runtime::LaneSupervisor;
 using vinput::daemon::runtime::LaneSupervisorOptions;
 using vinput::daemon::runtime::PostprocessRequest;
 using vinput::daemon::runtime::RecognitionPipelineResult;
+
+vinput::Expected<OpenedRecognitionSession, SessionOpenError>
+MakeOpenedSession(std::unique_ptr<RecognitionSession> session, AudioDeliveryMode mode) {
+  BackendDescriptor desc;
+  desc.capabilities.audio_delivery_mode = mode;
+  return OpenedRecognitionSession{.session = std::move(session), .descriptor = std::move(desc)};
+}
 
 class FakeSession final : public RecognitionSession {
 public:
@@ -169,10 +180,9 @@ void TestMultiLaneIsolationAndConcurrentEnqueue() {
   LaneSupervisorOptions opts{
       .load_config = [] { return MakeConfig(/*duck=*/true); },
       .create_asr_session =
-          [](const CoreConfig&, BackendDescriptor* desc, std::string*,
-             const std::function<void()>&) {
-            desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
-            return std::make_unique<FakeSession>("hello");
+          [](const std::function<void()>&) {
+            return MakeOpenedSession(std::make_unique<FakeSession>("hello"),
+                                     AudioDeliveryMode::Buffered);
           },
       .run_postprocess =
           [](const PostprocessRequest& req, const CoreConfig&, const std::function<void()>&,
@@ -283,10 +293,9 @@ void TestTranscribeStreamAndAutoReclaim() {
   LaneSupervisorOptions opts{
       .load_config = [&duck] { return MakeConfig(duck); },
       .create_asr_session =
-          [](const CoreConfig&, BackendDescriptor* desc, std::string*,
-             const std::function<void()>&) {
-            desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
-            return std::make_unique<FakeSession>("streamed");
+          [](const std::function<void()>&) {
+            return MakeOpenedSession(std::make_unique<FakeSession>("streamed"),
+                                     AudioDeliveryMode::Buffered);
           },
       .run_postprocess =
           [](const PostprocessRequest& req, const CoreConfig&, const std::function<void()>&,
@@ -391,10 +400,8 @@ void TestImeStreamHandoff() {
   std::vector<std::string> stream_events;
   LaneSupervisorOptions opts;
   opts.load_config = [] { return MakeConfig(false); };
-  opts.create_asr_session = [](const CoreConfig&, BackendDescriptor* desc, std::string*,
-                               const std::function<void()>&) {
-    desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
-    return std::make_unique<FakeSession>("stream");
+  opts.create_asr_session = [](const std::function<void()>&) {
+    return MakeOpenedSession(std::make_unique<FakeSession>("stream"), AudioDeliveryMode::Buffered);
   };
   opts.client_broadcast = [&](std::string_view line) { broadcasts.emplace_back(line); };
   opts.client_send_to = [&](std::string_view, std::string_view line) {
@@ -519,10 +526,9 @@ void TestImeStreamReceiverBroadcastAndConcurrentHeadless() {
   LaneSupervisorOptions opts{
       .load_config = [] { return MakeConfig(/*duck=*/true); },
       .create_asr_session =
-          [](const CoreConfig&, BackendDescriptor* desc, std::string*,
-             const std::function<void()>&) {
-            desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
-            return std::make_unique<FakeSession>("ok");
+          [](const std::function<void()>&) {
+            return MakeOpenedSession(std::make_unique<FakeSession>("ok"),
+                                     AudioDeliveryMode::Buffered);
           },
       .run_postprocess =
           [](const PostprocessRequest& req, const CoreConfig&, const std::function<void()>&,
@@ -652,10 +658,9 @@ void TestPrimaryImeStatusAndClientBroadcastSequence() {
   LaneSupervisorOptions opts{
       .load_config = [] { return MakeConfig(/*duck=*/false); },
       .create_asr_session =
-          [](const CoreConfig&, BackendDescriptor* desc, std::string*,
-             const std::function<void()>&) {
-            desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
-            return std::make_unique<FakeSession>("primary-ok");
+          [](const std::function<void()>&) {
+            return MakeOpenedSession(std::make_unique<FakeSession>("primary-ok"),
+                                     AudioDeliveryMode::Buffered);
           },
       .run_postprocess =
           [](const PostprocessRequest& req, const CoreConfig&, const std::function<void()>&,
@@ -709,6 +714,108 @@ void TestPrimaryImeStatusAndClientBroadcastSequence() {
   }
 }
 
+void TestClientAsrSelection() {
+  CoreConfig config = MakeConfig(false);
+  CommandAsrProvider primary;
+  primary.id = "primary";
+  primary.command = "/bin/sh";
+  primary.args = {"-c", "cat >/dev/null && echo primary-result"};
+  primary.timeoutMs = 5000;
+  auto override_provider = primary;
+  override_provider.id = "provider.captions.batch";
+  override_provider.args.back() = "cat >/dev/null && echo original-result";
+  config.asr.activeProvider = primary.id;
+  config.asr.providers = {primary, override_provider};
+  RecognitionSessionManager manager;
+  std::string error;
+  TEST_ASSERT(manager.Initialize(config, &error));
+  const auto before = manager.GetReloadSnapshot();
+  auto vad_variant = config;
+  vad_variant.asr.vad.threshold = 0.9;
+  TEST_ASSERT(manager.SynchronizeBackend(vad_variant, &error));
+  const auto synced = manager.GetReloadSnapshot();
+  TEST_ASSERT(synced.target_signature == before.target_signature &&
+              synced.effective_signature == before.effective_signature);
+
+  MockAudioInputSource ime;
+  MockAudioInputSource* mic = nullptr;
+  std::vector<std::string> broadcasts;
+  std::vector<std::string> replies;
+  LaneSupervisorOptions opts;
+  opts.load_config = [&] { return config; };
+  opts.client_is_running = [](std::string_view) { return true; };
+  opts.vad_model_path.clear();
+  opts.create_headless_capture = [&](std::string*) {
+    auto source = std::make_unique<MockAudioInputSource>();
+    mic = source.get();
+    return source;
+  };
+  opts.client_broadcast = [&](std::string_view line) { broadcasts.emplace_back(line); };
+  opts.client_send_to = [&](std::string_view id, std::string_view line) {
+    TEST_ASSERT(id == "client");
+    replies.emplace_back(line);
+    return true;
+  };
+  opts.run_postprocess = [](const PostprocessRequest& req, const CoreConfig&,
+                            const std::function<void()>&, const std::atomic<bool>*) {
+    RecognitionPipelineResult result;
+    result.payload.commitText = req.text;
+    return result;
+  };
+  LaneSupervisor supervisor(&ime, nullptr, &manager, nullptr, std::move(opts));
+  const auto send = [&](std::string_view line) {
+    supervisor.EnqueueClientLine("client", line);
+    supervisor.FlushDeferredActions();
+  };
+  const auto wait = [&](const auto& ready) {
+    for (int i = 0; i < 500 && !ready(); ++i) {
+      supervisor.FlushDeferredActions();
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    TEST_ASSERT(ready());
+  };
+  send(R"({"type":"start","ime":false,"asr":"missing"})");
+  send(R"({"type":"start","ime":false,"continuous":true,"asr":"missing"})");
+  TEST_ASSERT(!mic && !ime.IsRecording() && broadcasts.empty());
+  TEST_ASSERT(replies.size() == 2 && ContainsBroadcast(replies, R"("status":"error")"));
+  send(R"({"type":"start","asr":"missing"})");
+  TEST_ASSERT(!ime.IsRecording() && replies.size() == 2);
+  TEST_ASSERT(ContainsBroadcast(broadcasts, R"("status":"error")"));
+  TEST_ASSERT(ContainsBroadcast(broadcasts, R"("ime":true)"));
+
+  const std::vector<int16_t> voice(16000, 2048);
+  const std::vector<int16_t> silence(19200, 0);
+  send(R"({"type":"start","ime":false,"continuous":true,"asr":"provider.captions.batch"})");
+  TEST_ASSERT(mic && mic->IsRecording());
+  for (int i = 0; i < 2; ++i) {
+    replies.clear();
+    mic->PushSamples(voice);
+    mic->PushSamples(silence);
+    wait([&] { return ContainsBroadcast(replies, "original-result"); });
+    override_provider.args.back() = "cat >/dev/null && echo updated-result";
+    config.asr.providers = {primary, override_provider};
+  }
+  send(R"({"type":"stop","ime":false})");
+  WaitUntilHeadlessLaneCount(supervisor, 0);
+  send(R"({"type":"start","ime":false,"asr":"provider.captions.batch"})");
+  TEST_ASSERT(mic && mic->IsRecording());
+  mic->PushSamples(voice);
+  send(R"({"type":"stop","ime":false})");
+  wait([&] { return ContainsBroadcast(replies, "updated-result"); });
+
+  const auto dictate = [&](std::string_view start, std::string_view text) {
+    broadcasts.clear();
+    send(start);
+    TEST_ASSERT(ime.IsRecording());
+    ime.PushSamples(voice);
+    send(R"({"type":"stop"})");
+    wait([&] { return ContainsBroadcast(broadcasts, text); });
+  };
+  dictate(R"({"type":"start","asr":"provider.captions.batch"})", "updated-result");
+  dictate(R"({"type":"start","asr":""})", "primary-result");
+  TEST_ASSERT(manager.GetReloadSnapshot().effective_provider_id == primary.id);
+}
+
 void TestContinuousHeadless(AudioDeliveryMode delivery) {
   MockAudioInputSource primary;
   MockAudioInputSource* mic = nullptr;
@@ -726,11 +833,9 @@ void TestContinuousHeadless(AudioDeliveryMode delivery) {
     mic = source.get();
     return source;
   };
-  opts.create_asr_session = [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
-                                const std::function<void()>&) {
+  opts.create_asr_session = [&](const std::function<void()>&) {
     ++sessions;
-    desc->capabilities.audio_delivery_mode = delivery;
-    return std::make_unique<FakeSession>("caption", &finished_samples);
+    return MakeOpenedSession(std::make_unique<FakeSession>("caption", &finished_samples), delivery);
   };
   opts.run_postprocess = [](const PostprocessRequest& req, const CoreConfig&,
                             const std::function<void()>&, const std::atomic<bool>*) {
@@ -875,10 +980,8 @@ void TestContinuousDroppedTokenTiming() {
   deps.capture = std::move(source);
   deps.event_sink = &commit_sink;
   deps.load_config = [] { return MakeConfig(false); };
-  deps.create_asr_session = [](const CoreConfig&, BackendDescriptor* desc, std::string*,
-                               const std::function<void()>&) {
-    desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
-    return std::make_unique<FakeSession>("caption");
+  deps.create_asr_session = [](const std::function<void()>&) {
+    return MakeOpenedSession(std::make_unique<FakeSession>("caption"), AudioDeliveryMode::Buffered);
   };
   vinput::daemon::runtime::ContinuousCaptionRunner runner(std::move(deps));
   vinput::client::StartCommand command;
@@ -947,10 +1050,8 @@ void TestContinuousStopAppliesFirstBufferTimestamp() {
     mic = source.get();
     return source;
   };
-  opts.create_asr_session = [](const CoreConfig&, BackendDescriptor* desc, std::string*,
-                               const std::function<void()>&) {
-    desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
-    return std::make_unique<FakeSession>("caption");
+  opts.create_asr_session = [](const std::function<void()>&) {
+    return MakeOpenedSession(std::make_unique<FakeSession>("caption"), AudioDeliveryMode::Buffered);
   };
   opts.run_postprocess = [](const PostprocessRequest& req, const CoreConfig&,
                             const std::function<void()>&, const std::atomic<bool>*) {
@@ -1010,11 +1111,9 @@ void TestContinuousRestartWhileWorkerBusy() {
     mic = source.get();
     return source;
   };
-  opts.create_asr_session = [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
-                                const std::function<void()>&) {
+  opts.create_asr_session = [&](const std::function<void()>&) {
     ++sessions;
-    desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
-    return std::make_unique<FakeSession>("caption");
+    return MakeOpenedSession(std::make_unique<FakeSession>("caption"), AudioDeliveryMode::Buffered);
   };
   opts.run_postprocess = [&](const PostprocessRequest& req, const CoreConfig&,
                              const std::function<void()>&, const std::atomic<bool>*) {
@@ -1134,11 +1233,9 @@ void TestExitedClientDefersBlockedLaneReclaim() {
     mic = source.get();
     return source;
   };
-  opts.create_asr_session = [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
-                                const std::function<void()>&) {
+  opts.create_asr_session = [&](const std::function<void()>&) {
     ++sessions;
-    desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
-    return std::make_unique<FakeSession>("caption");
+    return MakeOpenedSession(std::make_unique<FakeSession>("caption"), AudioDeliveryMode::Buffered);
   };
   opts.run_postprocess = [&](const PostprocessRequest& req, const CoreConfig&,
                              const std::function<void()>&, const std::atomic<bool>*) {
@@ -1283,10 +1380,9 @@ void TestDualContinuousUnicastAndSceneInject() {
     mics.push_back(source.get());
     return source;
   };
-  opts.create_asr_session = [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
-                                const std::function<void()>&) {
-    desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
-    return std::make_unique<FakeSession>("utt-" + std::to_string(++session_seq));
+  opts.create_asr_session = [&](const std::function<void()>&) {
+    return MakeOpenedSession(std::make_unique<FakeSession>("utt-" + std::to_string(++session_seq)),
+                             AudioDeliveryMode::Buffered);
   };
   opts.run_postprocess = [](const PostprocessRequest& req, const CoreConfig&,
                             const std::function<void()>&, const std::atomic<bool>*) {
@@ -1352,10 +1448,323 @@ void TestDualContinuousUnicastAndSceneInject() {
   TEST_ASSERT(scene_it->find("tokens") == std::string::npos);
 }
 
+void TestContinuousLazyLoadCancelAndRetry() {
+  MockAudioInputSource primary;
+  MockAudioInputSource* mic = nullptr;
+  int capture_creations = 0;
+  std::atomic<int> open_calls{0};
+  std::atomic<int> mode{0}; // 0: BackendLoadFailed, 1: Transient, 2: Ok
+  std::atomic<bool> load_failed_returned{false};
+  std::vector<std::string> replies;
+
+  LaneSupervisorOptions opts;
+  opts.load_config = [] { return MakeConfig(false); };
+  opts.client_is_running = [](std::string_view) { return true; };
+  opts.vad_model_path.clear();
+  opts.create_headless_capture = [&](std::string*) {
+    ++capture_creations;
+    auto source = std::make_unique<MockAudioInputSource>();
+    mic = source.get();
+    return source;
+  };
+  opts.create_asr_session = [&](const std::function<void()>&)
+      -> vinput::Expected<OpenedRecognitionSession, SessionOpenError> {
+    const int call = ++open_calls;
+    const int current_mode = mode.load(std::memory_order_acquire);
+    if (current_mode == 0) {
+      load_failed_returned.store(true, std::memory_order_release);
+      return vinput::MakeUnexpected(SessionOpenError{
+          .kind = SessionOpenErrorKind::BackendLoadFailed,
+          .message = "model load failed",
+      });
+    }
+    if (current_mode == 1) {
+      return vinput::MakeUnexpected(SessionOpenError{
+          .kind = SessionOpenErrorKind::Transient,
+          .message = "transient error",
+      });
+    }
+    return MakeOpenedSession(std::make_unique<FakeSession>("ok-" + std::to_string(call)),
+                             AudioDeliveryMode::Buffered);
+  };
+  opts.run_postprocess = [](const PostprocessRequest& req, const CoreConfig&,
+                            const std::function<void()>&, const std::atomic<bool>*) {
+    RecognitionPipelineResult result;
+    result.payload.commitText = req.text;
+    return result;
+  };
+  opts.client_broadcast = [](std::string_view) {};
+  opts.client_send_to = [&](std::string_view, std::string_view line) {
+    replies.emplace_back(line);
+    return true;
+  };
+
+  LaneSupervisor supervisor(&primary, nullptr, nullptr, nullptr, std::move(opts));
+  const auto send = [&](std::string_view line) {
+    supervisor.EnqueueClientLine("captions", line);
+    supervisor.FlushDeferredActions();
+  };
+  const auto wait = [&](const auto& ready) {
+    for (int i = 0; i < 300 && !ready(); ++i) {
+      supervisor.FlushDeferredActions();
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    TEST_ASSERT(ready());
+  };
+  constexpr auto start =
+      R"({"type":"start","ime":false,"continuous":true,"capture_device":"test"})";
+  const std::vector<int16_t> voice(16000, 2048);
+  const std::vector<int16_t> silence(19200, 0);
+
+  // Cancel before any utterance never triggers backend loading.
+  send(start);
+  TEST_ASSERT(mic != nullptr);
+  TEST_ASSERT(mic->IsRecording());
+  send(R"({"type":"cancel","ime":false})");
+  WaitUntilHeadlessLaneCount(supervisor, 0);
+  TEST_ASSERT(open_calls.load() == 0);
+
+  // BackendLoadFailed terminates the continuous session; retry succeeds once the worker exits.
+  send(start);
+  const int before_retry = capture_creations;
+  TEST_ASSERT(mic != nullptr);
+  TEST_ASSERT(mic->IsRecording());
+  mic->PushSamples(voice);
+  mic->PushSamples(silence);
+  wait([&] { return load_failed_returned.load(std::memory_order_acquire); });
+  mode.store(1, std::memory_order_release);
+  for (int i = 0; i < 200 && capture_creations == before_retry; ++i) {
+    send(start);
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  TEST_ASSERT(capture_creations == before_retry + 1);
+  TEST_ASSERT(mic != nullptr);
+  TEST_ASSERT(mic->IsRecording());
+  TEST_ASSERT(ContainsBroadcast(replies, R"("status":"error")"));
+
+  // Transient open failure reports error but keeps continuous capture alive for the next utterance.
+  replies.clear();
+  mic->PushSamples(voice);
+  mic->PushSamples(silence);
+  wait([&] { return ContainsBroadcast(replies, R"("status":"error")"); });
+  TEST_ASSERT(mic->IsRecording());
+
+  mode.store(2, std::memory_order_release);
+  replies.clear();
+  mic->PushSamples(voice);
+  mic->PushSamples(silence);
+  wait([&] { return ContainsBroadcast(replies, "ok-"); });
+  TEST_ASSERT(mic->IsRecording());
+}
+
+void TestInvalidAsrDoesNotCorruptBusySessions() {
+  CoreConfig config = MakeConfig(false);
+  CommandAsrProvider primary;
+  primary.id = "primary";
+  primary.command = "/bin/sh";
+  primary.args = {"-c", "cat >/dev/null && echo busy-safe"};
+  primary.timeoutMs = 5000;
+  config.asr.activeProvider = primary.id;
+  config.asr.providers = {primary};
+  RecognitionSessionManager manager;
+  std::string error;
+  TEST_ASSERT(manager.Initialize(config, &error));
+
+  MockAudioInputSource ime;
+  MockAudioInputSource* mic = nullptr;
+  std::vector<std::string> broadcasts;
+  std::vector<std::string> replies;
+  LaneSupervisorOptions opts;
+  opts.load_config = [&] { return config; };
+  opts.client_is_running = [](std::string_view) { return true; };
+  opts.vad_model_path.clear();
+  opts.create_headless_capture = [&](std::string*) {
+    auto source = std::make_unique<MockAudioInputSource>();
+    mic = source.get();
+    return source;
+  };
+  opts.client_broadcast = [&](std::string_view line) { broadcasts.emplace_back(line); };
+  opts.client_send_to = [&](std::string_view, std::string_view line) {
+    replies.emplace_back(line);
+    return true;
+  };
+  opts.run_postprocess = [](const PostprocessRequest& req, const CoreConfig&,
+                            const std::function<void()>&, const std::atomic<bool>*) {
+    RecognitionPipelineResult result;
+    result.payload.commitText = req.text;
+    return result;
+  };
+
+  LaneSupervisor supervisor(&ime, nullptr, &manager, nullptr, std::move(opts));
+  const auto send = [&](std::string_view client_id, std::string_view line) {
+    supervisor.EnqueueClientLine(client_id, line);
+    supervisor.FlushDeferredActions();
+  };
+  const auto wait = [&](const auto& ready) {
+    for (int i = 0; i < 400 && !ready(); ++i) {
+      supervisor.FlushDeferredActions();
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    TEST_ASSERT(ready());
+  };
+  const std::vector<int16_t> voice(16000, 2048);
+
+  // Active primary IME recording must not receive Status::Error from a busy invalid start.asr.
+  send("trigger", R"({"type":"start"})");
+  TEST_ASSERT(ime.IsRecording());
+  broadcasts.clear();
+  send("other", R"({"type":"start","asr":"missing"})");
+  TEST_ASSERT(ime.IsRecording());
+  TEST_ASSERT(!ContainsBroadcast(broadcasts, R"("status":"error")"));
+  ime.PushSamples(voice);
+  send("trigger", R"({"type":"stop"})");
+  wait([&] { return ContainsBroadcast(broadcasts, "busy-safe"); });
+  wait([&] { return supervisor.GetStatus() == vinput::dbus::kStatusIdle; });
+
+  // Active primary IME stream must not have an error mirrored to its private feed.
+  std::array<int, 2> fds = {-1, -1};
+  TEST_ASSERT(pipe(fds.data()) == 0);
+  vinput::file::UniqueFd writer(fds[1]);
+  broadcasts.clear();
+  replies.clear();
+  const auto stream_res = supervisor.TranscribeStream(fds[0], "", /*ime=*/true);
+  TEST_ASSERT(stream_res.ok);
+  send("other", R"({"type":"start","asr":"missing"})");
+  TEST_ASSERT(!ContainsBroadcast(broadcasts, R"("status":"error")"));
+  TEST_ASSERT(!ContainsBroadcast(replies, R"("status":"error")"));
+  const auto bytes = static_cast<ssize_t>(voice.size() * sizeof(int16_t));
+  TEST_ASSERT(write(writer.Get(), voice.data(), static_cast<std::size_t>(bytes)) == bytes);
+  writer.Reset();
+  wait([&] { return ContainsBroadcast(replies, "busy-safe"); });
+  wait([&] { return supervisor.GetStatus() == vinput::dbus::kStatusIdle; });
+
+  // Active headless single-shot recording ignores invalid start.asr without error disruption.
+  replies.clear();
+  send("bg", R"({"type":"start","ime":false})");
+  TEST_ASSERT(mic != nullptr && mic->IsRecording());
+  send("bg", R"({"type":"start","ime":false,"asr":"missing"})");
+  TEST_ASSERT(mic->IsRecording());
+  TEST_ASSERT(!ContainsBroadcast(replies, R"("status":"error")"));
+  mic->PushSamples(voice);
+  send("bg", R"({"type":"stop","ime":false})");
+  wait([&] { return ContainsBroadcast(replies, "busy-safe"); });
+  wait([&] { return supervisor.GetHeadlessLaneStatus("bg") == vinput::dbus::kStatusIdle; });
+
+  // Idle primary lane still reports selection error feedback.
+  broadcasts.clear();
+  send("trigger", R"({"type":"start","asr":"missing"})");
+  TEST_ASSERT(ContainsBroadcast(broadcasts, R"("status":"error")"));
+}
+
+void TestReclaimHeadlessLaneDefersBlockedCreateSession() {
+  class TrackedSource final : public MockAudioInputSource {
+  public:
+    explicit TrackedSource(std::atomic<bool>& destroyed) : destroyed_(destroyed) {}
+    TrackedSource(const TrackedSource&) = delete;
+    TrackedSource& operator=(const TrackedSource&) = delete;
+    TrackedSource(TrackedSource&&) = delete;
+    TrackedSource& operator=(TrackedSource&&) = delete;
+    ~TrackedSource() override { destroyed_.store(true, std::memory_order_release); }
+
+  private:
+    std::atomic<bool>& destroyed_;
+  };
+
+  MockAudioInputSource primary;
+  MockAudioInputSource* slow_mic = nullptr;
+  std::atomic<bool> destroyed{false};
+  std::mutex gate_mutex;
+  std::condition_variable gate_cv;
+  bool create_entered = false;
+  bool release_create = false;
+  std::atomic<int> calls{0};
+  std::vector<std::string> broadcasts;
+  std::vector<std::string> slow_replies;
+
+  LaneSupervisorOptions opts;
+  opts.load_config = [] { return MakeConfig(false); };
+  opts.client_is_running = [](std::string_view) { return true; };
+  opts.vad_model_path.clear();
+  opts.create_headless_capture = [&](std::string*) {
+    auto source = std::make_unique<TrackedSource>(destroyed);
+    slow_mic = source.get();
+    return source;
+  };
+  opts.create_asr_session = [&](const std::function<void()>&) {
+    if (++calls == 1) {
+      {
+        const std::scoped_lock lock(gate_mutex);
+        create_entered = true;
+      }
+      gate_cv.notify_all();
+      std::unique_lock<std::mutex> lock(gate_mutex);
+      gate_cv.wait(lock, [&] { return release_create; });
+      return MakeOpenedSession(std::make_unique<FakeSession>("slow"), AudioDeliveryMode::Buffered);
+    }
+    return MakeOpenedSession(std::make_unique<FakeSession>("fast"), AudioDeliveryMode::Buffered);
+  };
+  opts.run_postprocess = [](const PostprocessRequest& req, const CoreConfig&,
+                            const std::function<void()>&, const std::atomic<bool>*) {
+    RecognitionPipelineResult result;
+    result.payload.commitText = req.text;
+    return result;
+  };
+  opts.client_broadcast = [&](std::string_view line) { broadcasts.emplace_back(line); };
+  opts.client_send_to = [&](std::string_view id, std::string_view line) {
+    if (id == "slow-client") {
+      slow_replies.emplace_back(line);
+    }
+    return true;
+  };
+
+  LaneSupervisor supervisor(&primary, nullptr, nullptr, nullptr, std::move(opts));
+  supervisor.EnqueueClientLine("slow-client", R"({"type":"start","ime":false})");
+  supervisor.FlushDeferredActions();
+  TEST_ASSERT(slow_mic != nullptr && slow_mic->IsRecording());
+  {
+    std::unique_lock<std::mutex> lock(gate_mutex);
+    TEST_ASSERT(gate_cv.wait_for(lock, std::chrono::seconds(5), [&] { return create_entered; }));
+  }
+
+  // Reclaim must return immediately without joining the blocked model-loading worker.
+  slow_replies.clear();
+  supervisor.ReclaimLane("slow-client");
+  TEST_ASSERT(supervisor.HeadlessLaneCount() == 0);
+  TEST_ASSERT(!slow_mic->IsRecording());
+  TEST_ASSERT(!destroyed.load(std::memory_order_acquire));
+
+  // Primary IME continues working while the retired headless worker is still blocked.
+  TEST_ASSERT(supervisor.StartRecording().ok);
+  primary.PushSamples(std::vector<int16_t>(16000, 2048));
+  TEST_ASSERT(supervisor.StopRecording("").ok);
+  for (int i = 0; i < 200 && !ContainsBroadcast(broadcasts, "fast"); ++i) {
+    supervisor.FlushDeferredActions();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  TEST_ASSERT(ContainsBroadcast(broadcasts, "fast"));
+
+  // Once the retired worker finishes, FlushDeferredActions reaps the lane and capture.
+  {
+    const std::scoped_lock lock(gate_mutex);
+    release_create = true;
+  }
+  gate_cv.notify_all();
+  for (int i = 0; i < 200 && !destroyed.load(std::memory_order_acquire); ++i) {
+    supervisor.FlushDeferredActions();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  TEST_ASSERT(destroyed.load(std::memory_order_acquire));
+  TEST_ASSERT(slow_replies.empty());
+}
+
 } // namespace
 
 int main() {
   std::printf("Running test_lane_supervisor...\n");
+  TestClientAsrSelection();
+  TestContinuousLazyLoadCancelAndRetry();
+  TestInvalidAsrDoesNotCorruptBusySessions();
+  TestReclaimHeadlessLaneDefersBlockedCreateSession();
   TestContinuousHeadless(AudioDeliveryMode::Buffered);
   TestContinuousHeadless(AudioDeliveryMode::Chunked);
   TestContinuousDroppedTokenTiming();

@@ -33,9 +33,7 @@ namespace vinput::daemon::runtime {
 
 struct ContinuousCaptionDependencies {
   using ConfigLoader = std::function<CoreConfig()>;
-  using AsrSessionFactory = std::function<std::unique_ptr<vinput::daemon::asr::RecognitionSession>(
-      const CoreConfig& settings, vinput::daemon::asr::BackendDescriptor* descriptor,
-      std::string* error, const std::function<void()>& wake_callback)>;
+  using AsrSessionFactory = vinput::daemon::asr::AsrSessionFactory;
   using PostprocessRunner = std::function<RecognitionPipelineResult(
       const PostprocessRequest& request, const CoreConfig& settings,
       const std::function<void()>& on_enter_postprocessing, const std::atomic<bool>* cancel_flag)>;
@@ -112,14 +110,17 @@ private:
   void CloseQueue();
   void PostOutbox(OutboxEvent event);
   void DrainOutbox();
+  void FinishIfWorkerDone();
   void Fail(const std::string& reason);
 
   void WorkerMain();
+  bool RunUtterance(Utterance utt);
   std::optional<Utterance> PopNextUtterance();
   vinput::Expected<FinalTranscript>
   RecognizeUtterance(const std::shared_ptr<asr::RecognitionSession>& session,
                      asr::AudioDeliveryMode mode, std::vector<int16_t> pcm);
-  void ProcessUtterance(Utterance utt);
+  bool HandleSessionOpenError(const vinput::daemon::asr::SessionOpenError& err);
+  bool ProcessUtterance(Utterance utt);
   void CommitFinalText(FinalTranscript transcript, const vinput::client::AudioTimeRange& range);
   void PostError(std::string message);
   void EmitNotifications(const std::vector<std::string>& errors);
@@ -138,6 +139,7 @@ private:
   bool stopped_ = false;
   bool failed_ = false;
   std::optional<std::string> stop_scene_;
+  std::optional<std::string> terminal_error_;
 
   std::mutex queue_mutex_;
   std::condition_variable queue_cv_;

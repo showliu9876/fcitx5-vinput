@@ -31,6 +31,7 @@
 #include "common/dbus/dbus_interface.h"
 #include "common/i18n.h"
 #include "common/utils/debug_log.h"
+#include "common/utils/scope_guard.h"
 #include "common/utils/time_utils.h"
 #include "common/utils/unique_fd.h"
 
@@ -131,6 +132,18 @@ bool SessionLane::IsIdle() const noexcept {
   return phase_ == LanePhase::Idle;
 }
 
+std::optional<DbusService::MethodResult> SessionLane::CheckStartAdmission() {
+  if (auto rejected = CheckWorkerAdmission()) {
+    return rejected;
+  }
+  if (phase_ != LanePhase::Idle) {
+    VLOG_DEBUG("start rejected (phase: {})", GetStatus());
+    return DbusService::MethodResult::Failure(
+        _("Voice input daemon is busy. Please wait for the current request to finish."));
+  }
+  return std::nullopt;
+}
+
 vinput::daemon::audio::AudioInputSource* SessionLane::ActiveAudioSource() const noexcept {
   return attempt_.audio_source != nullptr ? attempt_.audio_source.get() : deps_.audio_source;
 }
@@ -172,17 +185,23 @@ bool SessionLane::BeginAudioCapture(vinput::daemon::audio::AudioInputSource* sou
 DbusService::MethodResult
 SessionLane::Start(bool ime, bool is_command, const std::string& selected_text,
                    const std::string& capture_device, const std::string& default_scene_id,
-                   std::unique_ptr<vinput::daemon::audio::AudioInputSource> audio_source_override) {
-  if (auto rejected = CheckWorkerAdmission()) {
+                   std::unique_ptr<vinput::daemon::audio::AudioInputSource> audio_source_override,
+                   std::optional<vinput::daemon::asr::SessionAsrOverride> asr_override) {
+  if (auto rejected = CheckStartAdmission()) {
     return std::move(*rejected);
   }
-  if (phase_ != LanePhase::Idle) {
-    VLOG_DEBUG("start rejected (phase: {})", GetStatus());
-    return DbusService::MethodResult::Failure(
-        _("Voice input daemon is busy. Please wait for the current request to finish."));
-  }
 
-  CoreConfig settings = deps_.load_config ? deps_.load_config() : CoreConfig{};
+  CoreConfig settings;
+  SessionLaneDependencies::AsrSessionFactory create_asr_session;
+  if (asr_override) {
+    settings = std::move(asr_override->settings);
+    create_asr_session = std::move(asr_override->create_session);
+  } else {
+    if (deps_.load_config) {
+      settings = deps_.load_config();
+    }
+    create_asr_session = deps_.create_asr_session;
+  }
   const std::uint64_t session_id = ++next_session_id_;
   const TimePoint start_at = Clock::now();
 
@@ -211,15 +230,16 @@ SessionLane::Start(bool ime, bool is_command, const std::string& selected_text,
   attempt_.is_command = is_command;
   attempt_.selected_text = selected_text;
   attempt_.default_scene_id = default_scene_id;
-  attempt_.settings = settings;
+  attempt_.create_asr_session = create_asr_session;
+  attempt_.settings = std::move(settings);
   attempt_.warn_on_clipped_head = (audio_source_override == nullptr) && deps_.warn_on_clipped_head;
   attempt_.audio_source = std::move(audio_source_override);
   attempt_.start_received_at = start_at;
   attempt_.connect_returned_at = Clock::now();
   phase_ = LanePhase::Starting;
 
-  if (ime && settings.global.duckOutputWhileRecording && deps_.output_ducker != nullptr) {
-    deps_.output_ducker->Duck(settings.global.duckOutputVolume);
+  if (ime && attempt_.settings.global.duckOutputWhileRecording && deps_.output_ducker != nullptr) {
+    deps_.output_ducker->Duck(attempt_.settings.global.duckOutputVolume);
     attempt_.ducked = true;
   }
 
@@ -227,7 +247,8 @@ SessionLane::Start(bool ime, bool is_command, const std::string& selected_text,
     deps_.event_sink->OnStatusChanged(vinput::dbus::Status::Starting, ime);
   }
 
-  SubmitWorkerTask(CreateAsrSessionTask{.session_id = session_id, .settings = std::move(settings)});
+  SubmitWorkerTask(CreateAsrSessionTask{.session_id = session_id,
+                                        .create_asr_session = std::move(create_asr_session)});
   return DbusService::MethodResult::Success();
 }
 
@@ -1004,7 +1025,13 @@ void SessionLane::EnsureWorkerStarted() {
   if (worker_state_ != WorkerState::Stopped) {
     return;
   }
-  worker_ = std::thread([this] { WorkerMain(); });
+  worker_finished_.store(false, std::memory_order_release);
+  try {
+    worker_ = std::thread([this] { WorkerMain(); });
+  } catch (...) {
+    worker_finished_.store(true, std::memory_order_release);
+    throw;
+  }
   worker_state_ = WorkerState::Idle;
 }
 
@@ -1044,6 +1071,10 @@ std::optional<SessionLane::WorkerTask> SessionLane::PopNextWorkerTask() {
 }
 
 void SessionLane::WorkerMain() {
+  const auto finish = vinput::MakeScopeExit([this] {
+    worker_finished_.store(true, std::memory_order_release);
+    WakeMainThread();
+  });
   while (auto task = PopNextWorkerTask()) {
     if (auto* create_task = std::get_if<CreateAsrSessionTask>(&*task)) {
       ExecuteCreateAsrSession(*create_task);
@@ -1082,10 +1113,15 @@ void SessionLane::ExecuteCreateAsrSession(const CreateAsrSessionTask& task) {
   vinput::daemon::asr::BackendDescriptor descriptor;
   std::string error;
   std::shared_ptr<vinput::daemon::asr::RecognitionSession> session;
-  if (deps_.create_asr_session) {
+  if (task.create_asr_session) {
     try {
-      session = deps_.create_asr_session(task.settings, &descriptor, &error,
-                                         [this] { PostInboxEvent(WakeOnlyEvent{}); });
+      auto opened = task.create_asr_session([this] { PostInboxEvent(WakeOnlyEvent{}); });
+      if (opened) {
+        session = std::move(opened->session);
+        descriptor = std::move(opened->descriptor);
+      } else {
+        error = std::move(opened.error().message);
+      }
     } catch (const std::exception& e) {
       session.reset();
       error = e.what();
@@ -1097,15 +1133,20 @@ void SessionLane::ExecuteCreateAsrSession(const CreateAsrSessionTask& task) {
     error = _("ASR session factory is not configured.");
   }
 
+  bool shutting_down = false;
   {
     const std::scoped_lock lock(worker_mutex_);
     if (worker_state_ == WorkerState::ShuttingDown) {
-      if (session) {
-        session->Cancel();
-      }
-      return;
+      shutting_down = true;
+    } else {
+      worker_state_ = WorkerState::Idle;
     }
-    worker_state_ = WorkerState::Idle;
+  }
+  if (shutting_down) {
+    if (session) {
+      session->Cancel();
+    }
+    return;
   }
 
   PostInboxEvent(AsrSessionReadyEvent{
@@ -1165,13 +1206,19 @@ void SessionLane::ExecuteProcessOrder(ProcessOrderTask task) {
   }
   task.session.reset();
 
+  bool shutting_down = false;
   {
     const std::scoped_lock lock(worker_mutex_);
     in_flight_session_.reset();
     in_flight_cancel_flag_.reset();
-    if (worker_state_ != WorkerState::ShuttingDown) {
+    if (worker_state_ == WorkerState::ShuttingDown) {
+      shutting_down = true;
+    } else {
       worker_state_ = WorkerState::Idle;
     }
+  }
+  if (shutting_down) {
+    return;
   }
 
   PostInboxEvent(WorkerCompletedEvent{
@@ -1214,7 +1261,11 @@ void SessionLane::AbortActiveAttempt() {
   TransitionToIdle(true);
 }
 
-void SessionLane::Shutdown() {
+bool SessionLane::HasFinished() const noexcept {
+  return worker_finished_.load(std::memory_order_acquire);
+}
+
+void SessionLane::RequestShutdown() {
   std::shared_ptr<vinput::daemon::asr::RecognitionSession> in_flight_session;
   std::shared_ptr<std::atomic<bool>> in_flight_cancel;
   {
@@ -1235,8 +1286,10 @@ void SessionLane::Shutdown() {
   }
   RestoreDuckerIfNeeded();
   if (attempt_.asr_session) {
-    attempt_.asr_session->Cancel();
-    attempt_.asr_session.reset();
+    RetireSession(std::move(attempt_.asr_session));
+  }
+  if (attempt_.cancel_flag) {
+    attempt_.cancel_flag->store(true, std::memory_order_release);
   }
   if (in_flight_cancel) {
     in_flight_cancel->store(true, std::memory_order_release);
@@ -1246,6 +1299,13 @@ void SessionLane::Shutdown() {
   }
 
   worker_cv_.notify_all();
+  audio_buffer_.Clear();
+  attempt_.audio_source.reset();
+  phase_ = LanePhase::Idle;
+}
+
+void SessionLane::Shutdown() {
+  RequestShutdown();
   if (worker_.joinable()) {
     worker_.join();
   }
@@ -1259,7 +1319,6 @@ void SessionLane::Shutdown() {
   }
   discarded_inbox.clear();
   retired_sessions_.clear();
-  audio_buffer_.Clear();
   attempt_ = ActiveAttempt{};
   phase_ = LanePhase::Idle;
 }

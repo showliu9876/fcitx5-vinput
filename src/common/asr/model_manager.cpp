@@ -413,6 +413,11 @@ fs::path ModelManager::NormalizeBaseDir(const std::string& raw_path) {
   return vinput::path::ExpandUserPath(raw_path);
 }
 
+bool ModelManager::IsModelNamespace(std::string_view id) {
+  const auto first_dot = id.find('.');
+  return first_dot != std::string_view::npos && id.substr(0, first_dot) == "model";
+}
+
 fs::path ModelManager::RelativePathForId(std::string_view model_id) {
   const auto segments = SplitModelId(model_id);
   if (segments.size() != 3 || segments.front() != "model") {

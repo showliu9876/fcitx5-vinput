@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,6 +18,7 @@
 #include "common/dbus/dbus_interface.h"
 #include "common/utils/unique_fd.h"
 
+#include "daemon/asr/runtime/recognition_contract.h"
 #include "daemon/asr/runtime/recognition_session_manager.h"
 #include "daemon/audio/audio_input_source.h"
 #include "daemon/audio/output_ducker.h"
@@ -98,6 +100,7 @@ private:
 
   struct ManagedLane {
     std::string client_id;
+    // Declared before lane so lane is destroyed (and joined) before sink and capture.
     std::unique_ptr<vinput::daemon::audio::AudioInputSource> owned_capture;
     std::unique_ptr<LaneEventSink> sink;
     std::unique_ptr<SessionLane> lane;
@@ -120,10 +123,18 @@ private:
   DbusService::MethodResult StartHeadlessStream(vinput::file::UniqueFd fd,
                                                 const std::string& scene_id);
   void DrainClientCommands();
+  bool DispatchImmediateInject(std::string_view client_id,
+                               const vinput::client::ClientCommand& command, bool primary);
   void DispatchClientCommand(std::string_view client_id,
                              const vinput::client::ClientCommand& command);
-  static void DispatchCommandToLane(SessionLane& lane,
-                                    const vinput::client::ClientCommand& command);
+  void DispatchStartCommand(std::string_view client_id, const vinput::client::StartCommand& start);
+  void DispatchPrimaryStart(std::string_view client_id, const vinput::client::StartCommand& start);
+  void DispatchHeadlessStart(std::string_view client_id, const vinput::client::StartCommand& start);
+  std::optional<vinput::daemon::asr::SessionAsrOverride>
+  SelectAsr(std::string_view client_id, const vinput::client::StartCommand& command);
+  static void DispatchCommandToLane(
+      SessionLane& lane, const vinput::client::ClientCommand& command,
+      std::optional<vinput::daemon::asr::SessionAsrOverride> asr_override = std::nullopt);
   ManagedLane* GetOrCreateHeadlessLane(std::string_view client_id);
   bool DispatchContinuousCommand(std::string_view client_id,
                                  const vinput::client::ClientCommand& command);
@@ -135,6 +146,8 @@ private:
       std::map<std::string, std::unique_ptr<ManagedContinuousRunner>, std::less<>>::iterator it);
   void ReapRetiredContinuousRunners();
   void ShutdownContinuousRunners();
+  void RetireLane(std::unique_ptr<ManagedLane> managed);
+  void ReapRetiredLanes();
   void ReclaimIdleStreamLanes();
 
   DbusService* dbus_ = nullptr;
@@ -153,6 +166,7 @@ private:
   std::map<std::string, std::unique_ptr<ManagedContinuousRunner>, std::less<>> continuous_runners_;
   std::vector<std::unique_ptr<ManagedContinuousRunner>> retired_continuous_runners_;
   std::map<std::string, std::unique_ptr<ManagedLane>, std::less<>> stream_lanes_;
+  std::vector<std::unique_ptr<ManagedLane>> retired_lanes_;
 
   std::mutex command_mutex_;
   std::deque<QueuedClientCommand> command_queue_;

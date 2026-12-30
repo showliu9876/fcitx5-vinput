@@ -11,6 +11,8 @@
 #include <vector>
 
 #include "common/asr/recognition_result.h"
+#include "common/config/core_config_types.h"
+#include "common/utils/expected.h"
 
 namespace vinput::daemon::asr {
 
@@ -48,6 +50,33 @@ struct BackendDescriptor {
   std::string provider_type;
   std::string backend_id;
   BackendCapabilities capabilities;
+};
+
+class RecognitionSession;
+
+enum class SessionOpenErrorKind : std::uint8_t {
+  Transient,
+  BackendLoadFailed,
+};
+
+struct SessionOpenError {
+  SessionOpenErrorKind kind = SessionOpenErrorKind::Transient;
+  std::string message;
+};
+
+struct OpenedRecognitionSession {
+  std::unique_ptr<RecognitionSession> session;
+  BackendDescriptor descriptor;
+};
+
+using AsrSessionFactory =
+    std::function<vinput::Expected<OpenedRecognitionSession, SessionOpenError>(
+        const std::function<void()>& wake_callback)>;
+
+// Per-attempt ASR override: frozen configuration snapshot and bound session factory.
+struct SessionAsrOverride {
+  CoreConfig settings;
+  AsrSessionFactory create_session;
 };
 
 class RecognitionSession {

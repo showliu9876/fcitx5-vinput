@@ -45,9 +45,7 @@ enum class LanePhase : std::uint8_t {
 
 struct SessionLaneDependencies {
   using ConfigLoader = std::function<CoreConfig()>;
-  using AsrSessionFactory = std::function<std::unique_ptr<vinput::daemon::asr::RecognitionSession>(
-      const CoreConfig& settings, vinput::daemon::asr::BackendDescriptor* descriptor,
-      std::string* error, const std::function<void()>& wake_callback)>;
+  using AsrSessionFactory = vinput::daemon::asr::AsrSessionFactory;
   using PostprocessRunner = std::function<RecognitionPipelineResult(
       const PostprocessRequest& request, const CoreConfig& settings,
       const std::function<void()>& on_enter_postprocessing, const std::atomic<bool>* cancel_flag)>;
@@ -83,7 +81,8 @@ public:
   DbusService::MethodResult
   Start(bool ime, bool is_command, const std::string& selected_text = {},
         const std::string& capture_device = {}, const std::string& default_scene_id = {},
-        std::unique_ptr<vinput::daemon::audio::AudioInputSource> audio_source_override = nullptr);
+        std::unique_ptr<vinput::daemon::audio::AudioInputSource> audio_source_override = nullptr,
+        std::optional<vinput::daemon::asr::SessionAsrOverride> asr_override = std::nullopt);
   DbusService::MethodResult Stop(bool ime, const std::string& scene_id);
   DbusService::MethodResult Cancel(bool ime, bool commit_raw_text);
   DbusService::MethodResult InjectText(bool ime, vinput::client::InjectStage stage,
@@ -101,6 +100,7 @@ public:
   [[nodiscard]] vinput::dbus::Status CurrentDbusStatus() const noexcept;
   [[nodiscard]] std::string GetStatus() const;
   [[nodiscard]] bool IsIdle() const noexcept;
+  [[nodiscard]] std::optional<DbusService::MethodResult> CheckStartAdmission();
 
   // Notifies the lane that an FdStreamAudioSource reached EOF. Safe from any thread.
   void NotifySourceEof(std::uint64_t session_id);
@@ -110,6 +110,9 @@ public:
   // without shutting down the lane's worker thread.
   void AbortActiveAttempt();
 
+  // Requests worker shutdown and aborts active capture/session without joining.
+  void RequestShutdown();
+  [[nodiscard]] bool HasFinished() const noexcept;
   void Shutdown();
 
 private:
@@ -144,6 +147,7 @@ private:
     std::string selected_text;
     std::string default_scene_id;
     CoreConfig settings;
+    SessionLaneDependencies::AsrSessionFactory create_asr_session;
     std::unique_ptr<vinput::daemon::audio::AudioInputSource> audio_source;
     bool warn_on_clipped_head = false;
     bool ducked = false;
@@ -215,7 +219,7 @@ private:
 
   struct CreateAsrSessionTask {
     std::uint64_t session_id = 0;
-    CoreConfig settings;
+    SessionLaneDependencies::AsrSessionFactory create_asr_session;
   };
 
   struct PreviewTask {
@@ -304,6 +308,7 @@ private:
   std::shared_ptr<vinput::daemon::asr::RecognitionSession> in_flight_session_;
   std::shared_ptr<std::atomic<bool>> in_flight_cancel_flag_;
   WorkerState worker_state_ = WorkerState::Stopped;
+  std::atomic<bool> worker_finished_{true};
   std::thread worker_;
 };
 

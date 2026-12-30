@@ -14,7 +14,4 @@ std::unique_ptr<AsrBackend>
 CreateBackend(const CoreConfig& config, std::string* error,
               vinput::notify::NotificationBridge* notification_bridge = nullptr,
               vinput::notify::NotificationSink daemon_notification_sink = {});
-bool DescribeActiveBackend(const CoreConfig& config, BackendDescriptor* descriptor,
-                           std::string* error);
-
 } // namespace vinput::daemon::asr

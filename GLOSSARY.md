@@ -99,10 +99,23 @@ failure.
 
 In-process `sherpa-onnx` inference inside `vinput-daemon`. No child process and no network.
 
+### Per-session ASR selection (`start.asr`)
+
+The ASR choice for one client `start`, independent of IME routing. An explicit choice applies
+only to that session and stays fixed across its utterances, while an omitted or empty `asr`
+follows the effective default for each new recognition session. In either case, the client
+protocol leaves the global configuration and default ASR unchanged.
+
+### ASR backend
+
+The reusable recognition capability of a configured provider and, for local recognition, its
+selected model. Matching configurations can share a backend while keeping each utterance's
+audio and results separate.
+
 ### Recognition session
 
-One push-to-talk utterance. `AsyncRecognitionSession` owns the worker thread that serialises every
-backend call; a backend session is never touched from two threads.
+The recognition of one utterance, either a single recording or one segment of continuous input.
+A continuous client `start` can span many recognition sessions.
 
 ### AudioRecordingBuffer
 

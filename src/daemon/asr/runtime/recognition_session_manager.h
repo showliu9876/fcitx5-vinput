@@ -1,15 +1,19 @@
 #pragma once
 
 #include <condition_variable>
+#include <cstddef>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
 
+#include "common/asr/model_manager.h"
 #include "common/config/core_config_types.h"
 #include "common/notify/notification_bridge.h"
+#include "common/utils/expected.h"
 
 #include "daemon/asr/runtime/recognition_contract.h"
 
@@ -48,27 +52,40 @@ public:
 
   bool Initialize(const CoreConfig& settings, std::string* disabled_reason);
   bool SynchronizeBackend(const CoreConfig& settings, std::string* error);
-  // Creates a session from the active backend. Backends in Chunked delivery
-  // mode come back pre-wrapped in AsyncRecognitionSession, whose worker thread
-  // keeps the owning backend alive and signals wake_callback on every event
-  // batch (Issue #709). Buffered backends return direct self-contained sessions.
-  std::unique_ptr<RecognitionSession>
-  CreateSession(const CoreConfig& settings, BackendDescriptor* descriptor, std::string* error,
-                const std::function<void()>& wake_callback = {});
+  // Opens a session from the active effective backend. Backends in Chunked
+  // delivery mode come back pre-wrapped in AsyncRecognitionSession, whose
+  // worker thread keeps the owning backend alive and signals wake_callback on
+  // every event batch (Issue #709). Buffered backends return direct sessions.
+  [[nodiscard]] vinput::Expected<OpenedRecognitionSession, SessionOpenError>
+  OpenSession(const std::function<void()>& wake_callback = {});
+
+  // Validates an explicit start.asr selection against a private copy of
+  // settings without mutating global config or reload state, and returns a
+  // frozen configuration snapshot paired with a lazy, reusable session factory.
+  [[nodiscard]] vinput::Expected<SessionAsrOverride>
+  SelectSession(CoreConfig settings, const std::string& asr_id, const ModelManager& models);
+
+  [[nodiscard]] std::size_t ActiveSharedBackendCount() const;
   ReloadSnapshot GetReloadSnapshot() const;
   void
   SetReloadResultCallback(std::function<void(bool success, const std::string& message)> callback);
   void Shutdown();
 
 private:
+  struct BackendSlot;
+
   struct PreparedBackend {
     std::shared_ptr<AsrBackend> backend;
-    BackendDescriptor descriptor;
     std::string provider_id;
     std::string model_id;
     std::string signature;
+    std::string binding_signature;
   };
 
+  std::shared_ptr<BackendSlot> AcquireBackendSlot(const std::string& signature,
+                                                  const CoreConfig& settings);
+  void ReleaseFailedBackendSlot(const std::string& signature,
+                                const std::shared_ptr<BackendSlot>& failed_slot);
   static bool
   CreatePreparedBackend(const CoreConfig& settings, PreparedBackend* prepared, std::string* error,
                         vinput::notify::NotificationBridge* notification_bridge = nullptr,
@@ -79,10 +96,6 @@ private:
                                  PreparedBackend* prepared, std::string* error,
                                  vinput::notify::NotificationBridge* notification_bridge = nullptr,
                                  vinput::notify::NotificationSink daemon_notification_sink = {});
-  bool CreateSessionFromEffectiveBackend(BackendDescriptor* descriptor,
-                                         std::unique_ptr<RecognitionSession>* session,
-                                         std::string* error,
-                                         const std::function<void()>& wake_callback);
   void EnsureReloadWorkerStarted();
   void ReloadWorkerMain();
   void ApplyPreparedBackendLocked(PreparedBackend prepared, bool sync_targets);
@@ -100,6 +113,7 @@ private:
   std::string target_model_id_;
   std::string target_backend_signature_;
   std::optional<PreparedBackend> effective_backend_;
+  std::map<std::string, std::weak_ptr<BackendSlot>> shared_backends_;
   std::string last_reload_error_;
   vinput::notify::NotificationBridge* notification_bridge_ = nullptr;
   vinput::notify::NotificationSink daemon_notification_sink_;

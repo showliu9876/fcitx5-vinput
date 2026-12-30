@@ -24,6 +24,7 @@
 #include "common/config/core_config_types.h"
 #include "common/dbus/dbus_interface.h"
 #include "common/notify/notification_bridge.h"
+#include "common/utils/expected.h"
 #include "common/utils/time_utils.h"
 
 #include "daemon/asr/runtime/recognition_contract.h"
@@ -48,9 +49,11 @@ void AssertTrue(bool condition, const char* message, const char* file, int line)
 
 using vinput::daemon::asr::AudioDeliveryMode;
 using vinput::daemon::asr::BackendDescriptor;
+using vinput::daemon::asr::OpenedRecognitionSession;
 using vinput::daemon::asr::RecognitionEvent;
 using vinput::daemon::asr::RecognitionEventKind;
 using vinput::daemon::asr::RecognitionSession;
+using vinput::daemon::asr::SessionOpenError;
 using vinput::daemon::audio::FakeVolumeAdapter;
 using vinput::daemon::audio::MockAudioInputSource;
 using vinput::daemon::audio::OutputDucker;
@@ -60,6 +63,15 @@ using vinput::daemon::runtime::PostprocessRequest;
 using vinput::daemon::runtime::RecognitionPipelineResult;
 using vinput::daemon::runtime::SessionLane;
 using vinput::daemon::runtime::SessionLaneDependencies;
+
+vinput::Expected<OpenedRecognitionSession, SessionOpenError>
+MakeOpenedSession(std::unique_ptr<RecognitionSession> session, AudioDeliveryMode mode,
+                  bool supports_partial = false) {
+  BackendDescriptor desc;
+  desc.capabilities.audio_delivery_mode = mode;
+  desc.capabilities.supports_partial_results = supports_partial;
+  return OpenedRecognitionSession{.session = std::move(session), .descriptor = std::move(desc)};
+}
 
 class RecordingSink final : public LaneEventSink {
 public:
@@ -279,14 +291,17 @@ void TestReadinessGatingAndSampleOrdering() {
       .output_ducker = nullptr,
       .load_config = [] { return MakeTestConfig(); },
       .create_asr_session =
-          [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
-              const std::function<void()>&) {
+          [&](const std::function<void()>&) {
             std::unique_lock<std::mutex> lock(gate_mutex);
             gate_cv.wait(lock, [&] { return allow_asr_ready; });
-            desc->provider_id = "mock";
-            desc->backend_id = "mock-chunked";
-            desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Chunked;
-            return std::make_unique<ScriptedSession>(session_state);
+            BackendDescriptor desc;
+            desc.provider_id = "mock";
+            desc.backend_id = "mock-chunked";
+            desc.capabilities.audio_delivery_mode = AudioDeliveryMode::Chunked;
+            return vinput::Expected<OpenedRecognitionSession, SessionOpenError>(
+                OpenedRecognitionSession{.session =
+                                             std::make_unique<ScriptedSession>(session_state),
+                                         .descriptor = std::move(desc)});
           },
       .run_postprocess =
           [](const PostprocessRequest& req, const CoreConfig&, const std::function<void()>&,
@@ -381,10 +396,9 @@ void TestFastReleaseBeforeFirstBuffer() {
       .event_sink = &sink,
       .load_config = [] { return MakeTestConfig(); },
       .create_asr_session =
-          [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
-              const std::function<void()>&) {
-            desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
-            return std::make_unique<ScriptedSession>(session_state);
+          [&](const std::function<void()>&) {
+            return MakeOpenedSession(std::make_unique<ScriptedSession>(session_state),
+                                     AudioDeliveryMode::Buffered);
           },
       .run_postprocess =
           [](const PostprocessRequest& req, const CoreConfig&, const std::function<void()>&,
@@ -425,10 +439,9 @@ void TestReadinessTimeoutFallback() {
       .event_sink = &sink,
       .load_config = [] { return MakeTestConfig(); },
       .create_asr_session =
-          [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
-              const std::function<void()>&) {
-            desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
-            return std::make_unique<ScriptedSession>(session_state);
+          [&](const std::function<void()>&) {
+            return MakeOpenedSession(std::make_unique<ScriptedSession>(session_state),
+                                     AudioDeliveryMode::Buffered);
           },
       .run_postprocess = nullptr,
       .warn_on_clipped_head = true,
@@ -469,10 +482,9 @@ void TestStopUsesFirstBufferTimestampAfterReadinessTimeout() {
       .event_sink = &sink,
       .load_config = [] { return MakeTestConfig(); },
       .create_asr_session =
-          [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
-              const std::function<void()>&) {
-            desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
-            return std::make_unique<ScriptedSession>(session_state);
+          [&](const std::function<void()>&) {
+            return MakeOpenedSession(std::make_unique<ScriptedSession>(session_state),
+                                     AudioDeliveryMode::Buffered);
           },
       .run_postprocess =
           [](const PostprocessRequest& req, const CoreConfig&, const std::function<void()>&,
@@ -518,10 +530,9 @@ void TestClippedHeadWarningAndShortDiscardFeedback() {
       .event_sink = &sink,
       .load_config = [] { return MakeTestConfig(); },
       .create_asr_session =
-          [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
-              const std::function<void()>&) {
-            desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
-            return std::make_unique<ScriptedSession>(session_state);
+          [&](const std::function<void()>&) {
+            return MakeOpenedSession(std::make_unique<ScriptedSession>(session_state),
+                                     AudioDeliveryMode::Buffered);
           },
       .run_postprocess = nullptr,
       .warn_on_clipped_head = true,
@@ -566,10 +577,8 @@ void TestCancelImmediateStartAndDuckerIsolation() {
       .output_ducker = &ducker,
       .load_config = [] { return MakeTestConfig(/*duck=*/true); },
       .create_asr_session =
-          [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
-              const std::function<void()>&) {
+          [&](const std::function<void()>&) {
             const int call = ++create_calls;
-            desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
             if (call == 1) {
               {
                 const std::scoped_lock lock(gate_mutex);
@@ -578,9 +587,11 @@ void TestCancelImmediateStartAndDuckerIsolation() {
               gate_cv.notify_all();
               std::unique_lock<std::mutex> lock(gate_mutex);
               gate_cv.wait(lock, [&] { return release_gen1; });
-              return std::make_unique<ScriptedSession>(gen1_state);
+              return MakeOpenedSession(std::make_unique<ScriptedSession>(gen1_state),
+                                       AudioDeliveryMode::Buffered);
             }
-            return std::make_unique<ScriptedSession>(gen2_state);
+            return MakeOpenedSession(std::make_unique<ScriptedSession>(gen2_state),
+                                     AudioDeliveryMode::Buffered);
           },
       .run_postprocess = nullptr,
       .warn_on_clipped_head = false,
@@ -700,9 +711,7 @@ void TestStreamErrorAndShutdownInterrupt() {
       .event_sink = &sink,
       .load_config = [] { return MakeTestConfig(); },
       .create_asr_session =
-          [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
-              const std::function<void()>&) {
-            desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
+          [&](const std::function<void()>&) {
             const int call = create_calls.fetch_add(1);
             if (call == 0) {
               {
@@ -710,9 +719,11 @@ void TestStreamErrorAndShutdownInterrupt() {
                 gen1_entered = true;
               }
               gate_cv.notify_all();
-              return std::make_unique<ScriptedSession>(gen1_state);
+              return MakeOpenedSession(std::make_unique<ScriptedSession>(gen1_state),
+                                       AudioDeliveryMode::Buffered);
             }
-            return std::make_unique<ScriptedSession>(gen2_state);
+            return MakeOpenedSession(std::make_unique<ScriptedSession>(gen2_state),
+                                     AudioDeliveryMode::Buffered);
           },
       .run_postprocess = nullptr,
       .warn_on_clipped_head = false,
@@ -767,10 +778,9 @@ void TestInjectTextDuringRecording() {
       .event_sink = &sink,
       .load_config = [] { return MakeTestConfig(); },
       .create_asr_session =
-          [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
-              const std::function<void()>&) {
-            desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
-            return std::make_unique<ScriptedSession>(session_state);
+          [&](const std::function<void()>&) {
+            return MakeOpenedSession(std::make_unique<ScriptedSession>(session_state),
+                                     AudioDeliveryMode::Buffered);
           },
       .run_postprocess = nullptr,
   };
@@ -864,10 +874,9 @@ void TestStreamingPushFailureDoesNotDeadlockConsumerLock() {
       .event_sink = &sink,
       .load_config = [] { return MakeTestConfig(); },
       .create_asr_session =
-          [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
-              const std::function<void()>&) {
-            desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Chunked;
-            return std::make_unique<ScriptedSession>(session_state);
+          [&](const std::function<void()>&) {
+            return MakeOpenedSession(std::make_unique<ScriptedSession>(session_state),
+                                     AudioDeliveryMode::Chunked);
           },
       .run_postprocess = nullptr,
       .warn_on_clipped_head = false,
@@ -913,10 +922,9 @@ void TestStreamingMidSessionFinal(bool with_tail) {
       .event_sink = &sink,
       .load_config = [] { return MakeTestConfig(); },
       .create_asr_session =
-          [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
-              const std::function<void()>&) {
-            desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Chunked;
-            return std::make_unique<ScriptedSession>(session_state);
+          [&](const std::function<void()>&) {
+            return MakeOpenedSession(std::make_unique<ScriptedSession>(session_state),
+                                     AudioDeliveryMode::Chunked);
           },
       .run_postprocess =
           [](const PostprocessRequest& req, const CoreConfig&, const std::function<void()>&,
@@ -974,10 +982,9 @@ void TestAllZeroCaptureWarningNotification() {
         .event_sink = &sink,
         .load_config = [] { return MakeTestConfig(); },
         .create_asr_session =
-            [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
-                const std::function<void()>&) {
-              desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
-              return std::make_unique<ScriptedSession>(session_state);
+            [&](const std::function<void()>&) {
+              return MakeOpenedSession(std::make_unique<ScriptedSession>(session_state),
+                                       AudioDeliveryMode::Buffered);
             },
         .run_postprocess =
             [](const PostprocessRequest& req, const CoreConfig&, const std::function<void()>&,
@@ -1031,10 +1038,9 @@ void TestPerAttemptAudioSourceOverrideAndFallback() {
       .event_sink = &sink,
       .load_config = [] { return MakeTestConfig(); },
       .create_asr_session =
-          [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
-              const std::function<void()>&) {
-            desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
-            return std::make_unique<ScriptedSession>(session_state);
+          [&](const std::function<void()>&) {
+            return MakeOpenedSession(std::make_unique<ScriptedSession>(session_state),
+                                     AudioDeliveryMode::Buffered);
           },
       .run_postprocess =
           [](const PostprocessRequest& req, const CoreConfig&, const std::function<void()>&,
@@ -1113,11 +1119,11 @@ void TestAbortDuringBlockedInferringRejectsStartUntilWorkerExits() {
       .event_sink = &sink,
       .load_config = [] { return MakeTestConfig(); },
       .create_asr_session =
-          [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
-              const std::function<void()>&) {
-            desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
+          [&](const std::function<void()>&) {
             const int idx = created.fetch_add(1, std::memory_order_relaxed);
-            return std::make_unique<ScriptedSession>(idx == 0 ? blocked_state : normal_state);
+            return MakeOpenedSession(
+                std::make_unique<ScriptedSession>(idx == 0 ? blocked_state : normal_state),
+                AudioDeliveryMode::Buffered);
           },
       .run_postprocess =
           [&](const PostprocessRequest& req, const CoreConfig&, const std::function<void()>&,
@@ -1203,9 +1209,7 @@ void TestShutdownTerminalStateAndEofBeforeFirstBuffer() {
       .event_sink = &sink,
       .load_config = [] { return MakeTestConfig(); },
       .create_asr_session =
-          [&](const CoreConfig&, BackendDescriptor* desc, std::string*,
-              const std::function<void()>&) {
-            desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
+          [&](const std::function<void()>&) {
             {
               const std::scoped_lock lock(gate_mutex);
               create_entered = true;
@@ -1213,7 +1217,8 @@ void TestShutdownTerminalStateAndEofBeforeFirstBuffer() {
             gate_cv.notify_all();
             std::unique_lock<std::mutex> lock(gate_mutex);
             gate_cv.wait(lock, [&] { return release_create; });
-            return std::make_unique<ScriptedSession>(session_state);
+            return MakeOpenedSession(std::make_unique<ScriptedSession>(session_state),
+                                     AudioDeliveryMode::Buffered);
           },
       .run_postprocess = nullptr,
       .first_buffer_ready_timeout = std::chrono::milliseconds(5000),
@@ -1257,11 +1262,9 @@ MakeBufferedPreviewDeps(MockAudioInputSource* source, RecordingSink* sink,
       .event_sink = sink,
       .load_config = [] { return MakeTestConfig(); },
       .create_asr_session =
-          [session_state, supports_partial](const CoreConfig&, BackendDescriptor* desc,
-                                            std::string*, const std::function<void()>&) {
-            desc->capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
-            desc->capabilities.supports_partial_results = supports_partial;
-            return std::make_unique<ScriptedSession>(session_state);
+          [session_state, supports_partial](const std::function<void()>&) {
+            return MakeOpenedSession(std::make_unique<ScriptedSession>(session_state),
+                                     AudioDeliveryMode::Buffered, supports_partial);
           },
       .run_postprocess =
           [](const PostprocessRequest& req, const CoreConfig&, const std::function<void()>&,

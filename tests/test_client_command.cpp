@@ -33,6 +33,7 @@ void TestParseStartCommand() {
     }
     const auto* start = std::get_if<vinput::client::StartCommand>(&cmd.value());
     ExpectTrue(start != nullptr, "Command should be StartCommand");
+    ExpectTrue(start->asr.empty(), "Default ASR should follow the effective backend");
     ExpectTrue(!start->continuous, "Default start is single-shot");
     ExpectTrue(start->ime, "Default ime should be true");
     ExpectEq(start->mode, "normal", "Default mode should be normal");
@@ -59,7 +60,11 @@ void TestParseStartCommand() {
 
 void TestContinuousStart() {
   using vinput::client::ParseClientCommand;
-  const auto cmd = ParseClientCommand(R"({"type":"start","ime":false,"continuous":true})");
+  const auto cmd = ParseClientCommand(
+      R"({"type":"start","ime":false,"continuous":true,"asr":"model.sherpa.test"})");
+  ExpectTrue(cmd && std::get<vinput::client::StartCommand>(*cmd).asr == "model.sherpa.test");
+  ExpectTrue(!ParseClientCommand(R"({"type":"start","asr":null})"));
+  ExpectTrue(!ParseClientCommand(R"({"type":"start","asr":{"command":"foo"}})"));
   ExpectTrue(cmd && std::get<vinput::client::StartCommand>(*cmd).continuous);
   ExpectTrue(!ParseClientCommand(R"({"type":"start","continuous":true})"));
   ExpectTrue(!ParseClientCommand(R"({"type":"start","ime":false,"continuous":"yes"})"));
