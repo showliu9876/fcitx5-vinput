@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <glaze/json/json_t.hpp>
 #include <ios>
 #include <memory>
 #include <string>
@@ -11,6 +12,7 @@
 #include "common/asr/selection.h"
 #include "common/config/core_config_types.h"
 #include "common/config/core_config_view.h"
+#include "common/registry/registry_models.h"
 #include "common/utils/expected.h"
 #include "common/utils/file_utils.h"
 
@@ -172,6 +174,7 @@ void TestEnsureModelsAndGetModelInfoSuccess() {
   TEST_ASSERT(info->model_type == "transducer");
   TEST_ASSERT(info->language == "zh");
   TEST_ASSERT(info->supports_hotwords);
+  TEST_ASSERT(!info->supports_token_timestamps);
   TEST_ASSERT(info->size_bytes == 42);
   TEST_ASSERT(info->rejected_files.empty());
   TEST_ASSERT(info->File("tokens") == (temp.path / "sherpa" / "zipformer" / "tokens.txt").string());
@@ -308,6 +311,7 @@ void TestListModelsAndListDetailed() {
       TEST_ASSERT(summary.model_type == "transducer");
       TEST_ASSERT(summary.language == "zh");
       TEST_ASSERT(summary.supports_hotwords);
+      TEST_ASSERT(!summary.supports_token_timestamps);
       TEST_ASSERT(summary.size_bytes == 42);
     } else if (summary.id == id_b) {
       TEST_ASSERT(summary.state == ModelState::Installed);
@@ -348,6 +352,79 @@ void TestRemoveRejectsBaseDirEscape() {
   TEST_ASSERT(result.error().find("invalid model id") != std::string::npos);
 }
 
+void TestSupportsTokenTimestampsMetadata() {
+  const TempBaseDir temp;
+
+  const fs::path timed_dir = temp.path / "sherpa" / "timed";
+  fs::create_directories(timed_dir);
+  WriteFile(timed_dir / "tokens.txt", "<blk> 0\n");
+  WriteFile(timed_dir / "encoder.onnx", "fake-onnx-weights");
+  WriteFile(timed_dir / "vinput-model.json",
+            R"json({
+  "backend": "sherpa-offline",
+  "runtime": "offline",
+  "family": "transducer",
+  "language": "zh",
+  "supports_hotwords": false,
+  "supports_token_timestamps": true,
+  "size_bytes": 128,
+  "model": {
+    "tokens": "tokens.txt",
+    "transducer": {"encoder": "encoder.onnx"}
+  }
+})json");
+
+  const fs::path bad_type_dir = temp.path / "sherpa" / "badts";
+  fs::create_directories(bad_type_dir);
+  WriteFile(bad_type_dir / "tokens.txt", "<blk> 0\n");
+  WriteFile(bad_type_dir / "encoder.onnx", "fake-onnx-weights");
+  WriteFile(bad_type_dir / "vinput-model.json",
+            R"json({
+  "backend": "sherpa-offline",
+  "runtime": "offline",
+  "family": "transducer",
+  "supports_token_timestamps": "yes",
+  "model": {
+    "tokens": "tokens.txt",
+    "transducer": {"encoder": "encoder.onnx"}
+  }
+})json");
+
+  const ModelManager timed_mgr(temp.path.string(), "model.sherpa.timed");
+  const auto info = timed_mgr.GetModelInfo();
+  TEST_ASSERT(info.has_value());
+  TEST_ASSERT(info->supports_token_timestamps);
+
+  const ModelManager manager(temp.path.string(), "model.sherpa.badts");
+  TEST_ASSERT(manager.Validate(manager.GetModelId()).has_value());
+  const auto bad_info = manager.GetModelInfo();
+  TEST_ASSERT(bad_info.has_value());
+  TEST_ASSERT(!bad_info->supports_token_timestamps);
+
+  const auto detailed = manager.ListDetailed(manager.GetModelId());
+  TEST_ASSERT(detailed.size() == 2);
+  for (const auto& summary : detailed) {
+    if (summary.id == "model.sherpa.timed") {
+      TEST_ASSERT(summary.state == ModelState::Installed);
+      TEST_ASSERT(summary.supports_token_timestamps);
+    } else {
+      TEST_ASSERT(summary.id == manager.GetModelId());
+      TEST_ASSERT(summary.state == ModelState::Active);
+      TEST_ASSERT(!summary.supports_token_timestamps);
+    }
+  }
+
+  RemoteModelEntry remote_default;
+  remote_default.vinput_model = glz::json_t(glz::json_t::object_t{});
+  TEST_ASSERT(!remote_default.supports_token_timestamps());
+
+  RemoteModelEntry remote_timed;
+  remote_timed.vinput_model = glz::json_t(glz::json_t::object_t{
+      {"supports_token_timestamps", true},
+  });
+  TEST_ASSERT(remote_timed.supports_token_timestamps());
+}
+
 void TestAndThenChainingAcrossOperations() {
   const TempBaseDir temp;
   const std::string id = CreateValidModel(temp.path, "sherpa", "zipformer");
@@ -379,6 +456,7 @@ int main() {
   TestValidateRejectsMissingFamily();
   TestValidateSuccess();
   TestListModelsAndListDetailed();
+  TestSupportsTokenTimestampsMetadata();
   TestRemoveModel();
   TestRemoveRejectsBaseDirEscape();
   TestAndThenChainingAcrossOperations();

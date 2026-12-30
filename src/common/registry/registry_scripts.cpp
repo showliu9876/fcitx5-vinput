@@ -183,6 +183,7 @@ std::optional<RegistryEntry> ParseRegistryEntry(const glz::json_t& item) {
   entry.sha256 = vinput::json::String(item, "sha256");
   entry.vinput_version = vinput::json::String(item, "vinput_version");
   entry.stream = vinput::json::Bool(item, "stream");
+  entry.supports_token_timestamps = vinput::json::Bool(item, "supports_token_timestamps");
   entry.command = vinput::json::String(item, "command");
   entry.readme_url = vinput::json::String(item, "readme_url");
   for (auto& url : vinput::json::Strings(item, "script_urls")) {

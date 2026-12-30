@@ -486,6 +486,7 @@ public:
     descriptor.capabilities.supports_streaming = true;
     descriptor.capabilities.supports_partial_results = true;
     descriptor.capabilities.supports_hotwords = model_info_.supports_hotwords;
+    descriptor.capabilities.supports_token_timestamps = model_info_.supports_token_timestamps;
     return descriptor;
   }
 

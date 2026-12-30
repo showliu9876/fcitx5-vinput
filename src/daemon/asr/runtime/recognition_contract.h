@@ -43,6 +43,7 @@ struct BackendCapabilities {
   bool supports_partial_results = false;
   bool requires_network = false;
   bool supports_hotwords = false;
+  bool supports_token_timestamps = false;
 };
 
 struct BackendDescriptor {

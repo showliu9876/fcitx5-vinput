@@ -27,6 +27,9 @@ struct RemoteModelEntry {
   [[nodiscard]] bool supports_hotwords() const {
     return vinput::json::Bool(vinput_model, "supports_hotwords");
   }
+  [[nodiscard]] bool supports_token_timestamps() const {
+    return vinput::json::Bool(vinput_model, "supports_token_timestamps");
+  }
 };
 
 struct CoreConfig;

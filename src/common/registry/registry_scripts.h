@@ -49,6 +49,7 @@ struct RegistryEntry {
   std::string sha256;
   std::string vinput_version;
   bool stream = false;
+  bool supports_token_timestamps = false;
   std::string command;
   std::vector<std::string> script_urls;
   std::string readme_url;

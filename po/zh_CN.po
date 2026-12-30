@@ -528,6 +528,11 @@ msgstr "大小"
 msgid "HOTWORDS"
 msgstr "热词"
 
+#: src/cli/config/asr_actions.cpp:625 src/cli/config/asr_actions.cpp:671
+#: src/cli/utils/resource_utils.cpp:432
+msgid "TIMESTAMPS"
+msgstr "时间戳"
+
 #: src/cli/config/asr_actions.cpp:737
 msgid "Installed"
 msgstr "已安装"

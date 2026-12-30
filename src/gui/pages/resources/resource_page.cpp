@@ -354,6 +354,9 @@ void PopulateRemoteScripts(QTableWidget* table, QLineEdit* filter,
     int col = 2;
     if (has_detail_col) {
       table->setItem(row, col++, CreateScriptDetailCell(entry));
+      table->setItem(row, col++,
+                     MakeCell(entry.supports_token_timestamps ? ResourcePage::tr("yes")
+                                                              : ResourcePage::tr("no")));
     }
 
     const bool installed = is_installed(config, entry.id);
@@ -489,8 +492,8 @@ ResourcePage::ResourcePage(QWidget* parent)
   modelsLayout->addWidget(filterInstalledModels_);
 
   auto* topLayout = new QHBoxLayout();
-  SetupTable(tableInstalledModels_,
-             {tr("Name"), tr("Type"), tr("Language"), tr("Size"), tr("Hotwords"), tr("Status")});
+  SetupTable(tableInstalledModels_, {tr("Name"), tr("Type"), tr("Language"), tr("Size"),
+                                     tr("Hotwords"), tr("Timestamps"), tr("Status")});
   topLayout->addWidget(tableInstalledModels_, 1);
 
   auto* btnLayout = new QVBoxLayout();
@@ -509,7 +512,7 @@ ResourcePage::ResourcePage(QWidget* parent)
 
   auto* remoteLayout = new QHBoxLayout();
   SetupTable(tableAvailableModels_, {tr("Title"), tr("Description"), tr("Type"), tr("Language"),
-                                     tr("Size"), tr("Hotwords"), tr("Status")});
+                                     tr("Size"), tr("Hotwords"), tr("Timestamps"), tr("Status")});
   remoteLayout->addWidget(tableAvailableModels_, 1);
 
   btnDownloadModel_ = new QPushButton(tr("Download"));
@@ -536,9 +539,9 @@ ResourcePage::ResourcePage(QWidget* parent)
   providersLayout->addWidget(filterAvailableProviders_);
 
   auto* providerLayout = new QHBoxLayout();
-  SetupTable(tableAvailableProviders_,
-             {tr("Title"), tr("Description"), tr("Mode"), tr("Status"), tr("README")});
-  tableAvailableProviders_->setItemDelegateForColumn(4, new LinkDelegate(tableAvailableProviders_));
+  SetupTable(tableAvailableProviders_, {tr("Title"), tr("Description"), tr("Mode"),
+                                        tr("Timestamps"), tr("Status"), tr("README")});
+  tableAvailableProviders_->setItemDelegateForColumn(5, new LinkDelegate(tableAvailableProviders_));
   providerLayout->addWidget(tableAvailableProviders_, 1);
 
   btnAddProvider_ = new QPushButton(tr("Install"));
@@ -671,7 +674,7 @@ ResourcePage::ResourcePage(QWidget* parent)
   connect(tableAvailableReceivers_, &QTableWidget::itemSelectionChanged, this,
           &ResourcePage::updateReceiverButtons);
 
-  AttachTableLinkDoubleClickHandler(tableAvailableProviders_, 4);
+  AttachTableLinkDoubleClickHandler(tableAvailableProviders_, 5);
   AttachTableLinkDoubleClickHandler(tableAvailableAdapters_, 3);
   AttachTableLinkDoubleClickHandler(tableAvailableTriggers_, 3);
   AttachTableLinkDoubleClickHandler(tableAvailableReceivers_, 3);
@@ -789,6 +792,8 @@ void ResourcePage::populateLocalModels(const std::vector<ModelSummary>& models) 
 
     tableInstalledModels_->setItem(row, 4,
                                    MakeCell(model.supports_hotwords ? tr("yes") : tr("no")));
+    tableInstalledModels_->setItem(
+        row, 5, MakeCell(model.supports_token_timestamps ? tr("yes") : tr("no")));
 
     QString status;
     if (model.state == ModelState::Active) {
@@ -805,7 +810,7 @@ void ResourcePage::populateLocalModels(const std::vector<ModelSummary>& models) 
       f.setBold(true);
       stCell->setFont(f);
     }
-    tableInstalledModels_->setItem(row, 5, stCell);
+    tableInstalledModels_->setItem(row, 6, stCell);
   }
 
   ApplyTableFilter(tableInstalledModels_, filterInstalledModels_->text());
@@ -846,6 +851,8 @@ void ResourcePage::populateRemoteModels(const std::vector<RemoteModelEntry>& mod
 
     tableAvailableModels_->setItem(row, 5,
                                    MakeCell(model.supports_hotwords() ? tr("yes") : tr("no")));
+    tableAvailableModels_->setItem(
+        row, 6, MakeCell(model.supports_token_timestamps() ? tr("yes") : tr("no")));
 
     const bool installed =
         std::ranges::any_of(localModels, [&](const ModelSummary& m) { return m.id == model.id; });
@@ -855,7 +862,7 @@ void ResourcePage::populateRemoteModels(const std::vector<RemoteModelEntry>& mod
     if (installed) {
       DisableTableRowItems(tableAvailableModels_, row);
     }
-    tableAvailableModels_->setItem(row, 6, stCell);
+    tableAvailableModels_->setItem(row, 7, stCell);
   }
 
   ApplyTableFilter(tableAvailableModels_, filterAvailableModels_->text());
@@ -1256,7 +1263,7 @@ void ResourcePage::onUpdateReceiverClicked() {
 }
 
 void ResourcePage::updateProviderButtons() {
-  UpdateScriptActionButtons(tableAvailableProviders_, 3,
+  UpdateScriptActionButtons(tableAvailableProviders_, 4,
                             ScriptActionButtons{.add = btnAddProvider_,
                                                 .update = btnUpdateProvider_,
                                                 .remove = btnRemoveProvider_},

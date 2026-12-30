@@ -1301,6 +1301,10 @@ Found %2 model(s).</source>
         <translation>热词</translation>
     </message>
     <message>
+        <source>Timestamps</source>
+        <translation>时间戳</translation>
+    </message>
+    <message>
         <location filename="../src/gui/pages/resources/resource_page.cpp" line="148"/>
         <location filename="../src/gui/pages/resources/resource_page.cpp" line="170"/>
         <location filename="../src/gui/pages/resources/resource_page.cpp" line="202"/>

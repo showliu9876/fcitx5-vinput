@@ -17,6 +17,7 @@ struct ModelInfo {
   std::string model_type; // compatibility alias for family
   std::string language = "auto";
   bool supports_hotwords = false;
+  bool supports_token_timestamps = false;
   uint64_t size_bytes = 0;
   // All file paths (absolute), keyed by role:
   //   "model", "tokens", "encoder", "decoder", "joiner",
@@ -58,6 +59,7 @@ struct ModelSummary {
   std::string model_type;
   std::string language;
   bool supports_hotwords = false;
+  bool supports_token_timestamps = false;
   uint64_t size_bytes = 0;
 };
 

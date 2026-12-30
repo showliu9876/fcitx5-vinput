@@ -4,6 +4,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -146,8 +147,108 @@ void TestNormalExecution() {
   ExpectTrue(events[0].kind == vinput::daemon::asr::RecognitionEventKind::FinalText,
              "First event must be FinalText");
   ExpectTrue(events[0].text == "recognized text from batch", "Text mismatch: " + events[0].text);
+  ExpectTrue(events[0].tokens.empty(), "Plain text batch output must have empty tokens");
   ExpectTrue(events[1].kind == vinput::daemon::asr::RecognitionEventKind::Completed,
              "Second event must be Completed");
+}
+
+std::vector<vinput::daemon::asr::RecognitionEvent> RunBatchScript(std::string_view provider_id,
+                                                                  std::string_view script,
+                                                                  bool* finish_ok,
+                                                                  std::string* finish_error) {
+  CommandAsrProvider provider;
+  provider.id = std::string(provider_id);
+  provider.command = "/bin/sh";
+  provider.args = {"-c", std::string(script)};
+  provider.timeoutMs = 5000;
+
+  std::string error;
+  auto backend = vinput::daemon::asr::CreateCommandBatchBackend(provider, &error);
+  ExpectTrue(backend != nullptr, "CreateCommandBatchBackend failed: " + error);
+  auto session = backend->CreateSession(&error);
+  ExpectTrue(session != nullptr, "CreateSession failed: " + error);
+  *finish_ok = session->Finish(finish_error);
+  return session->PollEvents();
+}
+
+void TestFinalJsonWithValidTokens() {
+  bool ok = false;
+  std::string error;
+  const auto events = RunBatchScript(
+      "test-batch-final-tokens",
+      R"(printf '%s\n' '{"type":"final","text":"  hello world  ","tokens":[{"text":" "},{"text":" hello","offset_ms":0},{"text":" world "},{"text":" ","offset_ms":300}]}')",
+      &ok, &error);
+  ExpectTrue(ok && error.empty(), "Valid final JSON must succeed: " + error);
+  ExpectTrue(events.size() == 2, "Expected FinalText and Completed events");
+  ExpectTrue(events[0].kind == vinput::daemon::asr::RecognitionEventKind::FinalText,
+             "First event must be FinalText");
+  ExpectTrue(events[0].text == "hello world", "Trimmed final text mismatch: " + events[0].text);
+  ExpectTrue(events[0].tokens.size() == 2, "Edge whitespace tokens must be trimmed");
+  ExpectTrue(events[0].tokens[0].text == "hello" && events[0].tokens[0].offset_ms == 0,
+             "First token must keep zero offset after leading trim");
+  ExpectTrue(events[0].tokens[1].text == " world" && !events[0].tokens[1].offset_ms.has_value(),
+             "Second token must preserve leading space and omitted offset_ms");
+}
+
+void TestFinalJsonMalformedAndMismatchedTokensFallback() {
+  bool ok = false;
+  std::string error;
+  const auto mismatch_events = RunBatchScript(
+      "test-batch-mismatched-tokens",
+      R"(printf '%s\n' '{"type":"final","text":"hello world","tokens":[{"text":"hello","offset_ms":0}]}')",
+      &ok, &error);
+  ExpectTrue(ok && error.empty(), "Mismatched tokens must still preserve final text");
+  ExpectTrue(!mismatch_events.empty() &&
+                 mismatch_events[0].kind == vinput::daemon::asr::RecognitionEventKind::FinalText &&
+                 mismatch_events[0].text == "hello world" && mismatch_events[0].tokens.empty(),
+             "Mismatched tokens must be dropped while preserving text");
+
+  const auto bad_type_events = RunBatchScript(
+      "test-batch-malformed-tokens",
+      R"(printf '%s\n' '{"type":"final","text":"hello","tokens":"not-an-array"}')", &ok, &error);
+  ExpectTrue(ok && error.empty(), "Malformed tokens field must preserve final text");
+  ExpectTrue(!bad_type_events.empty() &&
+                 bad_type_events[0].kind == vinput::daemon::asr::RecognitionEventKind::FinalText &&
+                 bad_type_events[0].text == "hello" && bad_type_events[0].tokens.empty(),
+             "Malformed tokens must be dropped while preserving text");
+
+  const auto bad_offset_events = RunBatchScript(
+      "test-batch-bad-offset",
+      R"(printf '%s\n' '{"type":"final","text":"ab","tokens":[{"text":"a","offset_ms":-5},{"text":"b","offset_ms":1.5}]}')",
+      &ok, &error);
+  ExpectTrue(ok && error.empty(), "Invalid offset_ms must preserve final text and token slices");
+  ExpectTrue(!bad_offset_events.empty() && bad_offset_events[0].tokens.size() == 2 &&
+                 !bad_offset_events[0].tokens[0].offset_ms.has_value() &&
+                 !bad_offset_events[0].tokens[1].offset_ms.has_value(),
+             "Negative or fractional offset_ms must be omitted");
+}
+
+void TestFinalJsonEmptyTextIsError() {
+  bool ok = true;
+  std::string error;
+  const auto events =
+      RunBatchScript("test-batch-empty-final-json",
+                     R"(printf '%s\n' '{"type":"final","text":"   "}')", &ok, &error);
+  ExpectTrue(!ok && !error.empty(), "Empty trimmed final.text must fail");
+  ExpectTrue(!events.empty() && events[0].kind == vinput::daemon::asr::RecognitionEventKind::Error,
+             "Empty trimmed final.text must emit Error event");
+}
+
+void TestNonFinalJsonFallsBackToPlainText() {
+  for (const std::string text :
+       {R"({"type":"partial","text":"hello"})", R"({"type":"final","text":123})",
+        R"({"type":"final","text":"first"} trailing text)",
+        R"({"type":"final","text":"first"}{"type":"final","text":"second"})"}) {
+    bool ok = false;
+    std::string error;
+    const auto events =
+        RunBatchScript("test-batch-fallback", "printf '  %s  ' '" + text + "'", &ok, &error);
+    ExpectTrue(ok && error.empty(), "Plain-text fallback must succeed: " + text);
+    ExpectTrue(events.size() == 2 &&
+                   events[0].kind == vinput::daemon::asr::RecognitionEventKind::FinalText &&
+                   events[0].text == text && events[0].tokens.empty(),
+               "Only a single valid final event may replace the original output: " + text);
+  }
 }
 
 void TestStderrPipedToNotificationBridge() {
@@ -344,6 +445,10 @@ int main() {
   TestSessionBindings();
   TestEmptyCommandRejected();
   TestNormalExecution();
+  TestFinalJsonWithValidTokens();
+  TestFinalJsonMalformedAndMismatchedTokensFallback();
+  TestFinalJsonEmptyTextIsError();
+  TestNonFinalJsonFallsBackToPlainText();
   TestStderrPipedToNotificationBridge();
   TestBatchStderrAllLinesDelivered();
   TestCommandFailure();

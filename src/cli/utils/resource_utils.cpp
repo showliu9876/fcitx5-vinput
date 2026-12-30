@@ -413,6 +413,7 @@ void RenderRegistryScriptListJson(const std::vector<vinput::script::RegistryEntr
     };
     if (is_asr) {
       json_entry["stream"] = entry.stream;
+      json_entry["supports_token_timestamps"] = entry.supports_token_timestamps;
     }
     arr.emplace_back(std::move(json_entry));
   }
@@ -426,7 +427,8 @@ void RenderRegistryScriptListTable(const CliContext& ctx, Formatter& fmt, vinput
                                    const std::function<bool(const std::string&)>& is_installed) {
   const bool is_asr = kind == vinput::script::Kind::kAsrProvider;
   const std::vector<std::string> headers =
-      is_asr ? std::vector<std::string>{_("ID"), _("TITLE"), _("MODE"), _("STATUS"), _("README")}
+      is_asr ? std::vector<std::string>{_("ID"),         _("TITLE"),  _("MODE"),
+                                        _("TIMESTAMPS"), _("STATUS"), _("README")}
              : std::vector<std::string>{_("ID"), _("TITLE"), _("STATUS"), _("README")};
 
   std::vector<std::vector<std::string>> rows;
@@ -437,11 +439,12 @@ void RenderRegistryScriptListTable(const CliContext& ctx, Formatter& fmt, vinput
     const std::string status_text = FormatScriptStatusTable(ver_info, installed);
 
     std::vector<std::string> row;
-    row.reserve(is_asr ? 5 : 4);
+    row.reserve(is_asr ? 6 : 4);
     row.emplace_back(HumanizeResourceId(entry.id, entry.short_id));
     row.emplace_back(display_map.at(entry.id).title);
     if (is_asr) {
       row.emplace_back(entry.stream ? _("stream") : _("batch"));
+      row.emplace_back(entry.supports_token_timestamps ? _("yes") : _("no"));
     }
     row.emplace_back(status_text);
     row.emplace_back(FormatTerminalLink(ctx, _("Open README"), entry.readme_url));

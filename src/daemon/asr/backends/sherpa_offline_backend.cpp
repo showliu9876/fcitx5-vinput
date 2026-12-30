@@ -761,6 +761,7 @@ public:
     descriptor.capabilities.audio_delivery_mode = AudioDeliveryMode::Buffered;
     descriptor.capabilities.supports_partial_results = preview_config_.enabled;
     descriptor.capabilities.supports_hotwords = model_info_.supports_hotwords;
+    descriptor.capabilities.supports_token_timestamps = model_info_.supports_token_timestamps;
     return descriptor;
   }
 
