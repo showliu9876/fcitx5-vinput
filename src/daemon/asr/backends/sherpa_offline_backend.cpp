@@ -78,7 +78,7 @@ struct RecognizerConfigContext {
   std::string f_uncached_decoder;
   std::string f_cached_decoder;
   std::string f_merged_decoder;
-  std::string f_encoder_adapter;
+  std::string f_encoder_adaptor;
   std::string f_llm;
   std::string f_embedding;
   std::string f_tokenizer;
@@ -119,7 +119,7 @@ void ResolveAssetPaths(const ModelInfo& info, RecognizerConfigContext& ctx) {
   ctx.f_uncached_decoder = info.File("uncached_decoder");
   ctx.f_cached_decoder = info.File("cached_decoder");
   ctx.f_merged_decoder = info.File("merged_decoder");
-  ctx.f_encoder_adapter = info.File("encoder_adapter");
+  ctx.f_encoder_adaptor = info.File("encoder_adaptor");
   ctx.f_llm = info.File("llm");
   ctx.f_embedding = info.File("embedding");
   ctx.f_tokenizer = info.File("tokenizer");
@@ -337,7 +337,7 @@ void ConfigureCanary(const glz::json_t& family_cfg, const std::string& fallback_
 void ConfigureFunasrNano(const glz::json_t& family_cfg, const AsrConfig& asr_config,
                          const ModelInfo& info, RecognizerConfigContext& ctx,
                          SherpaOnnxOfflineRecognizerConfig& config) {
-  config.model_config.funasr_nano.encoder_adaptor = ctx.f_encoder_adapter.c_str();
+  config.model_config.funasr_nano.encoder_adaptor = ctx.f_encoder_adaptor.c_str();
   config.model_config.funasr_nano.llm = ctx.f_llm.c_str();
   config.model_config.funasr_nano.embedding = ctx.f_embedding.c_str();
   config.model_config.funasr_nano.tokenizer = ctx.f_tokenizer.c_str();

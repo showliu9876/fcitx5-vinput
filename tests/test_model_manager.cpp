@@ -425,6 +425,41 @@ void TestSupportsTokenTimestampsMetadata() {
   TEST_ASSERT(remote_timed.supports_token_timestamps());
 }
 
+void TestFunasrNanoAssetResolution() {
+  const TempBaseDir temp;
+  const fs::path dir = temp.path / "sherpa" / "funasr-nano";
+  fs::create_directories(dir / "tokenizer");
+  WriteFile(dir / "encoder_adaptor.int8.onnx", "fake-adaptor");
+  WriteFile(dir / "llm.int8.onnx", "fake-llm");
+  WriteFile(dir / "embedding.int8.onnx", "fake-embedding");
+  WriteFile(dir / "vinput-model.json",
+            R"json({
+  "backend": "sherpa-offline",
+  "runtime": "offline",
+  "family": "funasr_nano",
+  "language": "zh",
+  "model": {
+    "funasr_nano": {
+      "encoder_adaptor": "encoder_adaptor.int8.onnx",
+      "llm": "llm.int8.onnx",
+      "embedding": "embedding.int8.onnx",
+      "tokenizer": "tokenizer"
+    }
+  }
+})json");
+
+  const std::string id = "model.sherpa.funasr-nano";
+  const ModelManager manager(temp.path.string(), id);
+  TEST_ASSERT(manager.Validate(id).has_value());
+  const auto info = manager.GetModelInfo();
+  TEST_ASSERT(info.has_value());
+  TEST_ASSERT(info->File("encoder_adaptor") == (dir / "encoder_adaptor.int8.onnx").string());
+  TEST_ASSERT(info->File("encoder_adapter").empty());
+  TEST_ASSERT(info->File("llm") == (dir / "llm.int8.onnx").string());
+  TEST_ASSERT(info->File("embedding") == (dir / "embedding.int8.onnx").string());
+  TEST_ASSERT(info->File("tokenizer") == (dir / "tokenizer").string());
+}
+
 void TestAndThenChainingAcrossOperations() {
   const TempBaseDir temp;
   const std::string id = CreateValidModel(temp.path, "sherpa", "zipformer");
@@ -457,6 +492,7 @@ int main() {
   TestValidateSuccess();
   TestListModelsAndListDetailed();
   TestSupportsTokenTimestampsMetadata();
+  TestFunasrNanoAssetResolution();
   TestRemoveModel();
   TestRemoveRejectsBaseDirEscape();
   TestAndThenChainingAcrossOperations();
