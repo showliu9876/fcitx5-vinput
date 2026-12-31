@@ -102,11 +102,13 @@ void TestFactoryDispatchAndCorruptModel() {
   const ScopedEnvVar env_guard("XDG_DATA_HOME", xdg_data.string());
   const CoreConfig config = MakeLocalConfig("model.whispercpp.dummy-q5k");
 
-  vinput::daemon::asr::BackendDescriptor descriptor;
   std::string error;
 #if VINPUT_ENABLE_WHISPERCPP
+  auto backend = vinput::daemon::asr::CreateBackend(config, &error);
+  TEST_ASSERT(backend != nullptr);
+
   // Describe must succeed without loading the weight file.
-  TEST_ASSERT(vinput::daemon::asr::DescribeActiveBackend(config, &descriptor, &error));
+  const auto descriptor = backend->Describe();
   TEST_ASSERT(descriptor.backend_id == "whispercpp-offline");
   TEST_ASSERT(descriptor.capabilities.audio_delivery_mode ==
               vinput::daemon::asr::AudioDeliveryMode::Buffered);
@@ -115,15 +117,13 @@ void TestFactoryDispatchAndCorruptModel() {
   TEST_ASSERT(!descriptor.capabilities.requires_network);
 
   // Warmup and CreateSession must reject the corrupted weight file cleanly.
-  auto backend = vinput::daemon::asr::CreateBackend(config, &error);
-  TEST_ASSERT(backend != nullptr);
   TEST_ASSERT(!backend->Warmup(&error));
   TEST_ASSERT(!error.empty());
   error.clear();
   TEST_ASSERT(backend->CreateSession(&error) == nullptr);
   TEST_ASSERT(!error.empty());
 #else
-  TEST_ASSERT(!vinput::daemon::asr::DescribeActiveBackend(config, &descriptor, &error));
+  TEST_ASSERT(vinput::daemon::asr::CreateBackend(config, &error) == nullptr);
   TEST_ASSERT(!error.empty());
 #endif
 }

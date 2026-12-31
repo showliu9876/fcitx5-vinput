@@ -196,7 +196,7 @@ std::optional<std::string> ExecuteWhisperInference(SharedWhisperContext& shared,
     }
     std::string combined;
     for (const auto& segment : segments) {
-      auto piece = RunSingleSegmentInference(shared, segment, interrupted, error);
+      auto piece = RunSingleSegmentInference(shared, segment.samples, interrupted, error);
       if (!piece.has_value()) {
         return std::nullopt;
       }
@@ -270,7 +270,7 @@ public:
     if (samples_.size() < kMinSamplesForRecognition) {
       VLOG_DEBUG("skipping whisper.cpp ASR for short audio: {} samples ({:.1f} ms)",
                  samples_.size(), static_cast<double>(samples_.size()) * 1000.0 / 16000.0);
-      events_.push_back({RecognitionEventKind::Completed, {}, {}});
+      events_.push_back({RecognitionEventKind::Completed, {}, {}, {}});
       if (error != nullptr) {
         error->clear();
       }
@@ -280,7 +280,7 @@ public:
     std::string inference_error;
     auto text = ExecuteWhisperInference(*context_, samples_, &interrupted_, &inference_error);
     if (interrupted_.load(std::memory_order_acquire)) {
-      events_.push_back({RecognitionEventKind::Completed, {}, {}});
+      events_.push_back({RecognitionEventKind::Completed, {}, {}, {}});
       if (error != nullptr) {
         error->clear();
       }
@@ -290,15 +290,15 @@ public:
       if (error != nullptr) {
         *error = inference_error;
       }
-      events_.push_back({RecognitionEventKind::Error, {}, inference_error});
-      events_.push_back({RecognitionEventKind::Completed, {}, {}});
+      events_.push_back({RecognitionEventKind::Error, {}, inference_error, {}});
+      events_.push_back({RecognitionEventKind::Completed, {}, {}, {}});
       return false;
     }
 
     if (!text->empty()) {
-      events_.push_back({RecognitionEventKind::FinalText, std::move(*text), {}});
+      events_.push_back({RecognitionEventKind::FinalText, std::move(*text), {}, {}});
     }
-    events_.push_back({RecognitionEventKind::Completed, {}, {}});
+    events_.push_back({RecognitionEventKind::Completed, {}, {}, {}});
     if (error != nullptr) {
       error->clear();
     }
@@ -310,7 +310,7 @@ public:
     phase_ = Phase::Cancelled;
     samples_.clear();
     events_.clear();
-    events_.push_back({RecognitionEventKind::Completed, {}, {}});
+    events_.push_back({RecognitionEventKind::Completed, {}, {}, {}});
   }
 
   void Interrupt() noexcept override { interrupted_.store(true, std::memory_order_release); }
